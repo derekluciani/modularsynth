@@ -35,10 +35,80 @@ interface CablePorts {
   destInputName: Connection["destInputName"];
 }
 
+export const SEQUENCE_OUTPUTS = { pitch: "Pitch", gate: "Gate" };
+export const SEQUENCE_INPUTS = { sequencePitch: "Sequence Pitch", gate: "Gate" };
+
+export function allowsCable({
+  sourceModule,
+  sourceNodeName,
+  destModule,
+  destInputName,
+}: CablePorts) {
+  if (sourceModule.type === "Sequencer") {
+    return (
+      sourceModule.sequencePorts?.kind === "source" &&
+      destModule.type === "Oscillator" &&
+      destModule.sequencePorts?.kind === "oscillator" &&
+      ((sourceNodeName === "pitch" && destInputName === "sequencePitch") ||
+        (sourceNodeName === "gate" && destInputName === "gate"))
+    );
+  }
+  return !Object.hasOwn(SEQUENCE_INPUTS, destInputName);
+}
+
+function connectSequenceCable({ sourceModule, destModule, destInputName }: CablePorts) {
+  const source = sourceModule.sequencePorts;
+  const dest = destModule.sequencePorts;
+  if (source?.kind !== "source" || dest?.kind !== "oscillator") return;
+  if (destInputName === "sequencePitch") {
+    source.pitch.connect(dest.pitch);
+    try {
+      source.knobMute.connect(dest.knobGain);
+    } catch (error) {
+      source.pitch.disconnect(dest.pitch);
+      throw error;
+    }
+    return () => {
+      source.knobMute.disconnect(dest.knobGain);
+      source.pitch.disconnect(dest.pitch);
+    };
+  }
+  source.gate.connect(dest.gate);
+  dest.gate.value = 0;
+  return () => {
+    dest.gate.value = 1;
+    source.gate.disconnect(dest.gate);
+  };
+}
+
 export function createPatchConnections() {
   const cables = new Map<string, { connection: Connection; detach: () => void }>();
 
-  const connect = ({ sourceModule, sourceNodeName, destModule, destInputName }: CablePorts) => {
+  const connect = (ports: CablePorts) => {
+    if (!allowsCable(ports)) return false;
+    const { sourceModule, sourceNodeName, destModule, destInputName } = ports;
+    const id = JSON.stringify([sourceModule.id, sourceNodeName, destModule.id, destInputName]);
+    if (cables.has(id)) return false;
+    const connection = {
+      id,
+      sourceModuleId: sourceModule.id,
+      sourceNodeName,
+      destModuleId: destModule.id,
+      destInputName,
+    };
+
+    if (sourceModule.type === "Sequencer") {
+      try {
+        const detach = connectSequenceCable(ports);
+        if (!detach) return false;
+        cables.set(id, { connection: { ...connection, isParam: true }, detach });
+        return true;
+      } catch (err) {
+        console.error("Error making sequence connection:", err);
+        return false;
+      }
+    }
+
     const source = sourceModule.outputs[sourceNodeName];
     if (!source) {
       console.error(`Source node '${sourceNodeName}' not found in module '${sourceModule.id}'`);
@@ -47,8 +117,6 @@ export function createPatchConnections() {
 
     const param = destModule.params[destInputName];
     const input = param ? undefined : destModule.inputs[destInputName];
-    const id = JSON.stringify([sourceModule.id, sourceNodeName, destModule.id, destInputName]);
-    if (cables.has(id)) return false;
 
     try {
       let detach: () => void;
@@ -70,14 +138,7 @@ export function createPatchConnections() {
       }
 
       cables.set(id, {
-        connection: {
-          id,
-          sourceModuleId: sourceModule.id,
-          sourceNodeName,
-          destModuleId: destModule.id,
-          destInputName,
-          isParam: !!param,
-        },
+        connection: { ...connection, isParam: !!param },
         detach,
       });
       return true;

@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { useAudioContext } from "../context/AudioContext";
 import { defaultPresets } from "../data/presets";
 import type { Patch } from "../audio/types";
+import { parsePatch, parseSavedPatches } from "../audio/parsePatch";
 import { getLocalPreference, setLocalPreference } from "../lib/local-preferences";
 import { Button } from "./ui/button";
 import {
@@ -29,7 +30,7 @@ export const PresetManager: React.FC = () => {
   const [presets, setPresets] = useState<Patch[]>(() => {
     try {
       const saved = localStorage.getItem("synth_presets");
-      return saved ? (JSON.parse(saved) as Patch[]) : [];
+      return saved ? parseSavedPatches(JSON.parse(saved)) : [];
     } catch (error) {
       console.error("Failed to load presets", error);
       return [];
@@ -144,16 +145,11 @@ export const PresetManager: React.FC = () => {
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = (e) => {
+    reader.onload = () => {
       try {
-        const content = e.target?.result as string;
-        const patch = JSON.parse(content) as Patch;
-
-        // Basic validation
-        if (!patch.modules || !patch.connections) {
-          throw new Error("Invalid patch format");
-        }
-
+        const content = reader.result;
+        const patch = typeof content === "string" ? parsePatch(JSON.parse(content)) : null;
+        if (!patch) throw new Error("Invalid patch format");
         loadPatch(patch);
       } catch (err) {
         console.error(err);
@@ -191,7 +187,7 @@ export const PresetManager: React.FC = () => {
                 key={`factory-${i}`}
                 onClick={() => {
                   requestAudioResume();
-                  loadPatch(preset as unknown as Patch);
+                  loadPatch(preset);
                 }}
                 className="focus:bg-zinc-900 focus:text-zinc-100 cursor-pointer"
               >

@@ -1,0 +1,117 @@
+.sequencer {
+  container: sequencer / inline-size;
+  --sequencer-accent: var(--color-amber-400);
+}
+
+.stranger-things .sequencer {
+  --sequencer-accent: var(--color-rose-500);
+}
+
+.sequencer-toolbar,
+.sequencer-timing {
+  display: grid;
+  align-items: end;
+  gap: 0.75rem;
+}
+
+.sequencer-timing {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.sequencer-field {
+  display: grid;
+  gap: 0.25rem;
+  color: var(--color-zinc-300);
+  font-size: 0.75rem;
+}
+
+.sequencer-control {
+  height: 2.25rem;
+  max-width: 100%;
+  padding-inline: 0.5rem;
+  border: 1px solid var(--color-zinc-600);
+  border-radius: var(--radius-md);
+}
+
+.sequencer :is(input, select) {
+  color-scheme: dark;
+}
+
+.sequencer select {
+  background: var(--color-zinc-950);
+}
+
+.sequencer select:disabled {
+  opacity: 0.55;
+}
+
+.sequencer-gate {
+  width: 100%;
+  height: 2.25rem;
+  accent-color: var(--sequencer-accent);
+}
+
+.sequencer-steps {
+  display: grid;
+  gap: 0.375rem;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.sequencer-tile {
+  position: relative;
+  display: grid;
+  place-content: center;
+  gap: 0.125rem;
+  min-height: 3.25rem;
+  border: 1px solid var(--color-zinc-700);
+  border-radius: var(--radius-md);
+  background: var(--color-zinc-900);
+  font-size: 0.875rem;
+}
+
+.sequencer-tile[data-outside-loop="true"] {
+  color: var(--color-zinc-400);
+  background: var(--color-zinc-950);
+}
+
+.sequencer-tile[aria-pressed="true"] {
+  border-color: var(--color-zinc-300);
+  box-shadow: inset 0 0 0 1px var(--color-zinc-300);
+}
+
+.sequencer-tile[aria-current="step"]::before {
+  content: "";
+  position: absolute;
+  inset: 0.125rem 0.25rem auto;
+  height: 0.25rem;
+  background: var(--sequencer-accent);
+}
+
+.sequencer :is(button, input, select):focus-visible {
+  outline: 2px dashed var(--color-zinc-100);
+  outline-offset: 2px;
+  z-index: 1;
+}
+
+@container sequencer (min-width: 33rem) {
+  .sequencer-timing {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .sequencer-steps {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+  }
+}
+
+@container sequencer (min-width: 44rem) {
+  .sequencer-toolbar {
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 1.5rem;
+  }
+}
+
+@container sequencer (min-width: 58rem) {
+  .sequencer-steps {
+    grid-template-columns: repeat(16, minmax(0, 1fr));
+  }
+}

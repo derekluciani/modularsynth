@@ -1,4 +1,7 @@
+import type { createSequencerTransport } from "./sequencerTransport";
+
 export type ModuleType =
+  | "Sequencer"
   | "Oscillator"
   | "Filter"
   | "LFO"
@@ -16,6 +19,9 @@ export interface AudioModuleRegistryItem {
   params: Record<string, AudioParam>;
   getState: () => Record<string, unknown>;
   setState: (state: Record<string, unknown>) => void;
+  sequencePorts?:
+    | { kind: "source"; pitch: AudioNode; knobMute: AudioNode; gate: AudioNode }
+    | { kind: "oscillator"; pitch: AudioParam; knobGain: AudioParam; gate: AudioParam };
 }
 
 export interface Connection {
@@ -44,6 +50,7 @@ export interface Patch {
 export interface AudioContextType {
   audioCtx: AudioContext | null;
   analyserNode: AnalyserNode | null;
+  sequencer: ReturnType<typeof createSequencerTransport> | null;
   isWorkletLoaded: boolean;
   modules: Record<string, AudioModuleRegistryItem>;
   connections: Connection[];

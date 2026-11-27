@@ -3,6 +3,8 @@ import { decodeControlChange, isInputId } from "./cc";
 import { createMappingStorage } from "./mapping-storage";
 import { MidiLearn } from "./midi-learn";
 import { createParameterControl, linearSlider, logarithmicSlider } from "./parameter";
+import { createSequencerTransport } from "../audio/sequencerTransport";
+import { registerSequencerActions } from "./sequencerActions";
 
 function inputId(value: string) {
   if (!isInputId(value)) throw new Error("Invalid test input ID");
@@ -135,6 +137,119 @@ describe("MIDI Learn", () => {
     send(64);
     expect(model.getSnapshot().assignments).toEqual([]);
     expect(level.setValue).not.toHaveBeenCalled();
+  });
+});
+
+describe("sequencer transport actions", () => {
+  function connectSequencer(model: MidiLearn) {
+    let time = 0;
+    const gate = vi.fn();
+    const sequencer = createSequencerTransport({
+      now: () => time,
+      isRunning: () => true,
+      resume: vi.fn(),
+      cancelFrom: vi.fn(),
+      pitch: vi.fn(),
+      gate,
+    });
+    const unregister = registerSequencerActions({ model, sequencer });
+    return {
+      sequencer,
+      gate,
+      unregister,
+      transport: () => sequencer.getSnapshot().transport,
+      tick: (at: number) => {
+        time = at;
+        sequencer.tick();
+      },
+    };
+  }
+
+  it("learns activations without firing, filters input/channel/CC and release, and reloads both mappings", () => {
+    const browser = memoryStorage();
+    const { model, choose, send } = setup(createMappingStorage(() => browser));
+    const { gate, sequencer, tick, transport, unregister } = connectSequencer(model);
+    const play = "sequencer/play";
+    const stop = "sequencer/stop";
+    choose(play);
+    send(63);
+    send(127, 17, 0xb0, second);
+    expect(model.getSnapshot().learn.kind).toBe("capture");
+    send(64);
+    expect(model.getSnapshot().learn.kind).toBe("learned");
+    expect(transport().kind).toBe("stopped");
+
+    send(0);
+    send(127, 17, 0xb1);
+    send(127, 18);
+    send(127, 17, 0xb0, second);
+    expect(transport().kind).toBe("stopped");
+    send(64);
+    tick(0.075);
+    tick(0.14);
+    expect(transport()).toEqual({ kind: "playing", playhead: 1 });
+    send(127);
+    expect(transport()).toEqual({ kind: "playing", playhead: 1 });
+
+    choose(stop);
+    send(63, 18, 0xb1);
+    expect(model.getSnapshot().learn.kind).toBe("capture");
+    send(127, 18, 0xb1);
+    expect(transport().kind).toBe("playing");
+    send(0, 18, 0xb1);
+    send(127, 18, 0xb0);
+    send(127, 19, 0xb1);
+    send(127, 18, 0xb1, second);
+    expect(transport().kind).toBe("playing");
+    send(64, 18, 0xb1);
+    expect(transport().kind).toBe("stopped");
+    const stopped = sequencer.getSnapshot();
+    const calls = gate.mock.calls.length;
+    send(127, 18, 0xb1);
+    expect(sequencer.getSnapshot()).toBe(stopped);
+    expect(gate).toHaveBeenCalledTimes(calls);
+    unregister();
+    expect(model.getSnapshot().targets).toEqual([]);
+
+    const restored = setup(createMappingStorage(() => browser));
+    const reconnected = connectSequencer(restored.model);
+    expect(restored.model.getSnapshot().assignments).toEqual([
+      { channel: 1, cc: 17, target: play },
+      { channel: 2, cc: 18, target: stop },
+    ]);
+    restored.send(127);
+    reconnected.tick(0.02);
+    expect(reconnected.transport()).toEqual({ kind: "playing", playhead: 0 });
+    restored.send(64, 18, 0xb1);
+    expect(reconnected.transport().kind).toBe("stopped");
+    restored.model.remove(play);
+    restored.send(127);
+    expect(reconnected.transport().kind).toBe("stopped");
+  });
+
+  it("shares conflicts with continuous targets while leaving their pickup behavior unchanged", () => {
+    const { model, register, choose, send } = setup();
+    const { transport } = connectSequencer(model);
+    const level = register("level");
+    choose(level.id);
+    send(63);
+    send(0);
+    expect(level.setValue).not.toHaveBeenCalled();
+    choose("sequencer/play");
+    send(63);
+    expect(model.getSnapshot().learn.kind).toBe("capture");
+    send(64);
+    expect(model.getSnapshot().learn.kind).toBe("conflict");
+    model.cancel();
+    send(127);
+    expect(level.setValue).toHaveBeenCalledExactlyOnceWith(1);
+    choose("sequencer/play");
+    send(127);
+    model.confirm();
+    expect(transport().kind).toBe("stopped");
+    send(64);
+    expect(transport().kind).toBe("playing");
+    expect(level.setValue).toHaveBeenCalledTimes(1);
   });
 });
 

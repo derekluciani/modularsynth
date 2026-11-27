@@ -9,6 +9,8 @@ import type {
 } from "../audio/types";
 import { createPatchConnections } from "../audio/patching";
 import { DEFAULT_PATCH } from "../audio/defaultPatch";
+import { createSequencerAudio } from "../audio/sequencerAudio";
+import { SEQUENCER_ID } from "../audio/sequencerPattern";
 import { AudioContextReact } from "./AudioContext";
 
 interface AudioContextProviderProps {
@@ -19,9 +21,11 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
   const [audioGraph, setAudioGraph] = useState<{
     audioCtx: AudioContext;
     analyserNode: AnalyserNode;
+    sequencerAudio: ReturnType<typeof createSequencerAudio>;
   } | null>(null);
   const audioCtx = audioGraph?.audioCtx ?? null;
   const analyserNode = audioGraph?.analyserNode ?? null;
+  const sequencer = audioGraph?.sequencerAudio.transport ?? null;
   const [isWorkletLoaded, setIsWorkletLoaded] = useState(false);
   const [modules, setModules] = useState<Record<string, AudioModuleRegistryItem>>({});
   const modulesRef = useRef(modules);
@@ -39,9 +43,10 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 2048;
     analyser.connect(ctx.destination);
+    const sequencerAudio = createSequencerAudio(ctx);
 
     // oxlint-disable-next-line react/set-state-in-effect -- Publish the external audio graph created on mount without waiting for the worklet.
-    setAudioGraph({ audioCtx: ctx, analyserNode: analyser });
+    setAudioGraph({ audioCtx: ctx, analyserNode: analyser, sequencerAudio });
 
     let disposed = false;
     const loadWorklet = async () => {
@@ -58,6 +63,7 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
       disposed = true;
       clearTimeout(pendingPatchRef.current);
       patchConnections.clear();
+      sequencerAudio.dispose();
       void ctx.close().catch((error) => console.error("Failed to close AudioContext:", error));
     };
   }, [patchConnections]);
@@ -85,6 +91,12 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
     },
     [patchConnections],
   );
+
+  useEffect(() => {
+    if (!audioGraph) return;
+    registerModule(SEQUENCER_ID, audioGraph.sequencerAudio.module);
+    return () => unregisterModule(SEQUENCER_ID);
+  }, [audioGraph, registerModule, unregisterModule]);
 
   const connectCable = useCallback(
     ({ sourceId, sourceNode, destId, destInput }: SerializedConnection) => {
@@ -129,10 +141,13 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
 
   const loadPatch = useCallback(
     (patch: Patch) => {
+      hasInitializedRef.current = true;
+      // A missing sequencer module is a legacy patch, not a request to keep the old pattern.
+      sequencer?.load(patch.modules?.[SEQUENCER_ID]);
       resetConnections();
 
       for (const [id, state] of Object.entries(patch.modules ?? {})) {
-        modulesRef.current[id]?.setState?.(state);
+        if (id !== SEQUENCER_ID) modulesRef.current[id]?.setState?.(state);
       }
 
       // Preserve the delay for module parameters to update before restoring cables.
@@ -142,7 +157,7 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
         setConnections(patchConnections.getConnections());
       }, 50);
     },
-    [connectCable, patchConnections, resetConnections],
+    [connectCable, patchConnections, resetConnections, sequencer],
   );
 
   const restoreDefaultPatch = useCallback(() => {
@@ -153,8 +168,7 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
   useEffect(() => {
     if (!hasInitializedRef.current) {
       const timer = setTimeout(() => {
-        restoreDefaultPatch();
-        hasInitializedRef.current = true;
+        if (!hasInitializedRef.current) restoreDefaultPatch();
       }, 100);
       return () => clearTimeout(timer);
     }
@@ -164,6 +178,7 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
     () => ({
       audioCtx,
       analyserNode,
+      sequencer,
       isWorkletLoaded,
       modules,
       connections,
@@ -179,6 +194,7 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
     [
       audioCtx,
       analyserNode,
+      sequencer,
       isWorkletLoaded,
       modules,
       connections,

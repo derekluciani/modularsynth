@@ -56,7 +56,7 @@ function setup() {
     destInputName: string,
   ) => cables.connect({ sourceModule, sourceNodeName: "output", destModule, destInputName });
 
-  return { cables, connect, createIIRFilter, makeModule };
+  return { cables, connect, createIIRFilter, makeModule, context };
 }
 
 it.each([
@@ -162,4 +162,69 @@ it("detaches the smoother when unregistering a source already disconnected by mo
   expect(cables.removeModule("lfo")).toBe(true);
   expect(createIIRFilter.mock.results[0].value.disconnect).toHaveBeenCalledExactlyOnceWith();
   expect(cables.getConnections()).toEqual([]);
+});
+
+it("restricts sequencer ports, fans out, and detaches dedicated controls independently", () => {
+  const { cables, connect, context, makeModule } = setup();
+  const { module: sequencer, node: pitch } = makeModule("sequencer", "Sequencer");
+  const { node: mute } = makeModule("mute", "Sequencer");
+  const { node: gate } = makeModule("gate", "Sequencer");
+  const makeOsc = (id: string) => {
+    const voice = makeModule(id, "Oscillator");
+    const ports = {
+      kind: "oscillator",
+      pitch: voice.node.gain,
+      knobGain: new GainNode(context).gain,
+      gate: new GainNode(context).gain,
+    } satisfies NonNullable<AudioModuleRegistryItem["sequencePorts"]>;
+    voice.module.sequencePorts = ports;
+    return { ...voice, ports };
+  };
+  const osc1 = makeOsc("osc-1");
+  const osc2 = makeOsc("osc-2");
+  const drone = makeOsc("osc-3");
+  const { module: lfo, node: fm } = makeModule("lfo", "LFO");
+  const { module: amp } = makeModule("amp", "Amp");
+  sequencer.sequencePorts = { kind: "source", pitch, knobMute: mute, gate };
+  const patch = (
+    sourceNodeName: string,
+    destModule: AudioModuleRegistryItem,
+    destInputName: string,
+  ) => cables.connect({ sourceModule: sequencer, sourceNodeName, destModule, destInputName });
+
+  expect(patch("pitch", osc1.module, "pitch")).toBe(false);
+  expect(patch("pitch", osc1.module, "gate")).toBe(false);
+  expect(patch("gate", osc1.module, "sequencePitch")).toBe(false);
+  expect(patch("gate", amp, "gain")).toBe(false);
+  expect(patch("output", osc1.module, "sequencePitch")).toBe(false);
+  expect(connect(lfo, osc1.module, "gate")).toBe(false);
+  expect(connect(lfo, osc1.module, "sequencePitch")).toBe(false);
+  expect(cables.getConnections()).toEqual([]);
+
+  expect(patch("pitch", osc1.module, "sequencePitch")).toBe(true);
+  expect(patch("pitch", osc1.module, "sequencePitch")).toBe(false);
+  expect(patch("pitch", osc2.module, "sequencePitch")).toBe(true);
+  expect(osc1.ports.gate.value).toBe(1);
+  expect(patch("gate", osc2.module, "gate")).toBe(true);
+  expect(patch("gate", drone.module, "gate")).toBe(true);
+  expect(drone.ports.gate.value).toBe(0);
+  expect(drone.ports.knobGain.value).toBe(1);
+  expect(osc2.ports.gate.value).toBe(0);
+  expect(pitch.onConnect.mock.calls).toEqual([[osc1.ports.pitch], [osc2.ports.pitch]]);
+  expect(mute.onConnect.mock.calls).toEqual([[osc1.ports.knobGain], [osc2.ports.knobGain]]);
+  expect(gate.onConnect.mock.calls).toEqual([[osc2.ports.gate], [drone.ports.gate]]);
+  expect(connect(lfo, osc2.module, "pitch")).toBe(true);
+  expect(fm.onConnect).toHaveBeenCalledExactlyOnceWith(osc2.ports.pitch);
+
+  const [pitch1, , gate2] = cables.getConnections();
+  cables.disconnect(pitch1.id);
+  expect(pitch.onDisconnect).toHaveBeenCalledExactlyOnceWith(osc1.ports.pitch);
+  expect(mute.onDisconnect).toHaveBeenCalledExactlyOnceWith(osc1.ports.knobGain);
+  cables.disconnect(gate2.id);
+  expect(gate.onDisconnect).toHaveBeenCalledExactlyOnceWith(osc2.ports.gate);
+  expect(fm.onDisconnect).not.toHaveBeenCalled();
+  expect(osc2.ports.gate.value).toBe(1);
+  expect(drone.ports.gate.value).toBe(0);
+  cables.clear();
+  expect(drone.ports.gate.value).toBe(1);
 });
