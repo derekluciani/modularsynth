@@ -75,22 +75,38 @@
 }
 
 .sequencer-tile[aria-pressed="true"] {
-  border-color: var(--color-zinc-300);
-  box-shadow: inset 0 0 0 1px var(--color-zinc-300);
+  border: 2px solid var(--color-zinc-300);
 }
 
 .sequencer-tile[aria-current="step"]::before {
   content: "";
   position: absolute;
   inset: 0.125rem 0.25rem auto;
-  height: 0.25rem;
-  background: var(--sequencer-accent);
+  border-top: 0.25rem solid var(--sequencer-accent);
 }
 
 .sequencer :is(button, input, select):focus-visible {
   outline: 2px dashed var(--color-zinc-100);
   outline-offset: 2px;
   z-index: 1;
+}
+
+@media (forced-colors: active) {
+  .sequencer-tile {
+    border-color: ButtonBorder;
+  }
+
+  .sequencer-tile[aria-pressed="true"] {
+    border-color: ButtonText;
+  }
+
+  .sequencer-tile[aria-current="step"]::before {
+    border-top-color: Highlight;
+  }
+
+  .sequencer :is(button, input, select):focus-visible {
+    outline-color: CanvasText;
+  }
 }
 
 @container sequencer (min-width: 33rem) {

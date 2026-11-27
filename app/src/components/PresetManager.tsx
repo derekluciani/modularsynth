@@ -3,6 +3,7 @@ import { useAudioContext } from "../context/AudioContext";
 import { defaultPresets } from "../data/presets";
 import type { Patch } from "../audio/types";
 import { parsePatch, parseSavedPatches } from "../audio/parsePatch";
+import { SEQUENCER_ID } from "../audio/sequencerPattern";
 import { getLocalPreference, setLocalPreference } from "../lib/local-preferences";
 import { Button } from "./ui/button";
 import {
@@ -27,6 +28,8 @@ import { Download, Upload, Save, FolderOpen, Trash2 } from "lucide-react";
 
 export const PresetManager: React.FC = () => {
   const { modules, connections, loadPatch, resumeContext } = useAudioContext();
+  // Don't accept a preset or capture an import handler before the sequencer exists.
+  const canLoadPatch = Boolean(modules[SEQUENCER_ID]);
   const [presets, setPresets] = useState<Patch[]>(() => {
     try {
       const saved = localStorage.getItem("synth_presets");
@@ -172,6 +175,7 @@ export const PresetManager: React.FC = () => {
               variant="outline"
               size="sm"
               onClick={dismissTooltip}
+              disabled={!canLoadPatch}
               className="gap-2 bg-zinc-900 border-zinc-800 hover:bg-zinc-800 text-zinc-300"
             >
               <FolderOpen className="w-4 h-4" />
@@ -282,11 +286,13 @@ export const PresetManager: React.FC = () => {
           type="file"
           accept=".json"
           onChange={importPatch}
+          disabled={!canLoadPatch}
           className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
         />
         <Button
           variant="outline"
           size="sm"
+          disabled={!canLoadPatch}
           className="gap-2 bg-zinc-900 border-zinc-800 hover:bg-zinc-800 text-zinc-300 pointer-events-none"
         >
           <Download className="w-4 h-4" />

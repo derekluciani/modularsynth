@@ -139,11 +139,8 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
     setConnections([]);
   }, [patchConnections]);
 
-  const loadPatch = useCallback(
+  const applyPatchGraph = useCallback(
     (patch: Patch) => {
-      hasInitializedRef.current = true;
-      // A missing sequencer module is a legacy patch, not a request to keep the old pattern.
-      sequencer?.load(patch.modules?.[SEQUENCER_ID]);
       resetConnections();
 
       for (const [id, state] of Object.entries(patch.modules ?? {})) {
@@ -157,22 +154,34 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
         setConnections(patchConnections.getConnections());
       }, 50);
     },
-    [connectCable, patchConnections, resetConnections, sequencer],
+    [connectCable, patchConnections, resetConnections],
+  );
+
+  const loadPatch = useCallback(
+    (patch: Patch) => {
+      hasInitializedRef.current = true;
+      // Explicit loads always stop playback, even for legacy patches with no sequence.
+      sequencer?.load(patch.modules?.[SEQUENCER_ID]);
+      applyPatchGraph(patch);
+    },
+    [applyPatchGraph, sequencer],
   );
 
   const restoreDefaultPatch = useCallback(() => {
     loadPatch(DEFAULT_PATCH);
   }, [loadPatch]);
 
-  // Load the default patch after the initial module registrations settle.
+  // The sequencer starts with its own defaults. Set up only the rest of the graph
+  // here so startup cannot undo edits or Play, or replace a user-loaded patch.
   useEffect(() => {
-    if (!hasInitializedRef.current) {
-      const timer = setTimeout(() => {
-        if (!hasInitializedRef.current) restoreDefaultPatch();
-      }, 100);
-      return () => clearTimeout(timer);
-    }
-  }, [modules, restoreDefaultPatch]);
+    if (hasInitializedRef.current) return;
+    const timer = setTimeout(() => {
+      if (hasInitializedRef.current) return;
+      hasInitializedRef.current = true;
+      applyPatchGraph(DEFAULT_PATCH);
+    }, 100);
+    return () => clearTimeout(timer);
+  }, [modules, applyPatchGraph]);
 
   const value: AudioContextType = useMemo(
     () => ({
