@@ -29,11 +29,11 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
   const [isWorkletLoaded, setIsWorkletLoaded] = useState(false);
   const [modules, setModules] = useState<Record<string, AudioModuleRegistryItem>>({});
   const modulesRef = useRef(modules);
-  // Own live cables separately from the connection snapshot rendered by React.
+  // Modules initialize their own defaults, and the default patch has no cables.
+  // Start empty without replaying a patch after the user can edit the live graph.
   const [patchConnections] = useState(createPatchConnections);
   const [connections, setConnections] = useState<Connection[]>([]);
   const pendingPatchRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const hasInitializedRef = useRef(false);
 
   useEffect(() => {
     const ctx = new (
@@ -139,8 +139,10 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
     setConnections([]);
   }, [patchConnections]);
 
-  const applyPatchGraph = useCallback(
+  const loadPatch = useCallback(
     (patch: Patch) => {
+      // Explicit loads always stop playback, even for legacy patches with no sequence.
+      sequencer?.load(patch.modules?.[SEQUENCER_ID]);
       resetConnections();
 
       for (const [id, state] of Object.entries(patch.modules ?? {})) {
@@ -154,34 +156,12 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
         setConnections(patchConnections.getConnections());
       }, 50);
     },
-    [connectCable, patchConnections, resetConnections],
-  );
-
-  const loadPatch = useCallback(
-    (patch: Patch) => {
-      hasInitializedRef.current = true;
-      // Explicit loads always stop playback, even for legacy patches with no sequence.
-      sequencer?.load(patch.modules?.[SEQUENCER_ID]);
-      applyPatchGraph(patch);
-    },
-    [applyPatchGraph, sequencer],
+    [connectCable, patchConnections, resetConnections, sequencer],
   );
 
   const restoreDefaultPatch = useCallback(() => {
     loadPatch(DEFAULT_PATCH);
   }, [loadPatch]);
-
-  // The sequencer starts with its own defaults. Set up only the rest of the graph
-  // here so startup cannot undo edits or Play, or replace a user-loaded patch.
-  useEffect(() => {
-    if (hasInitializedRef.current) return;
-    const timer = setTimeout(() => {
-      if (hasInitializedRef.current) return;
-      hasInitializedRef.current = true;
-      applyPatchGraph(DEFAULT_PATCH);
-    }, 100);
-    return () => clearTimeout(timer);
-  }, [modules, applyPatchGraph]);
 
   const value: AudioContextType = useMemo(
     () => ({
