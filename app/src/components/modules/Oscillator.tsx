@@ -1,9 +1,10 @@
-import React, { useEffect, useRef, useState, useMemo } from "react";
+import React, { useEffect, useId, useRef, useState, useMemo } from "react";
 import { useAudioContext } from "../../context/AudioContext";
 import { useAudioModule } from "../../audio/useAudioModule";
 import { linearSlider, logarithmicSlider } from "../../midi/parameter";
 import { useContinuousParameter } from "../../midi/useContinuousParameter";
 import { DEFAULT_PATCH } from "../../audio/defaultPatch";
+import { hasSequencePitch } from "../../audio/patching";
 import { createOscillatorVoice } from "../../audio/sequencerAudio";
 import { Card, CardContent, CardHeader, CardTitle } from "../ui/card";
 import { Slider } from "../ui/slider";
@@ -23,7 +24,9 @@ const pitchScale = logarithmicSlider({ min: 20, max: 3000 });
 const levelScale = linearSlider({ min: 0, max: 1, step: 0.01 });
 
 export const Oscillator: React.FC<OscillatorProps> = ({ id, name }) => {
-  const { audioCtx } = useAudioContext();
+  const { audioCtx, connections, isOscillatorTuningLocked } = useAudioContext();
+  const tuningLocked = hasSequencePitch(connections, id);
+  const pitchHintId = useId();
   const defaultValues = DEFAULT_PATCH.modules[id];
 
   const {
@@ -31,7 +34,14 @@ export const Oscillator: React.FC<OscillatorProps> = ({ id, name }) => {
     setFromPatch: setFreqFromPatch,
     slider: pitchSlider,
   } = useContinuousParameter(
-    { moduleId: id, moduleName: name, parameterId: "freq", label: "Pitch", scale: pitchScale },
+    {
+      moduleId: id,
+      moduleName: name,
+      parameterId: "freq",
+      label: "Pitch",
+      scale: pitchScale,
+      isLocked: () => isOscillatorTuningLocked(id),
+    },
     typeof defaultValues?.freq === "number" ? defaultValues.freq : 440,
   );
   const [type, setType] = useState(isWaveform(defaultValues?.type) ? defaultValues.type : "sine");
@@ -144,7 +154,17 @@ export const Oscillator: React.FC<OscillatorProps> = ({ id, name }) => {
             <Label>Pitch</Label>
             <span>{Math.round(freq)} Hz</span>
           </div>
-          <Slider {...pitchSlider} className="[&_.absolute]:bg-osc" />
+          <Slider
+            {...pitchSlider}
+            disabled={tuningLocked}
+            thumbDescriptionId={tuningLocked ? pitchHintId : undefined}
+            className="[&_.absolute]:bg-osc"
+          />
+          {tuningLocked && (
+            <p id={pitchHintId} className="text-xs text-zinc-400">
+              Unplug the Sequencer Pitch cable to restore tuning.
+            </p>
+          )}
         </div>
 
         {/* Level */}

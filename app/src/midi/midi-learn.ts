@@ -133,7 +133,10 @@ export class MidiLearn {
     if (learn.kind === "choose-target" || learn.kind === "conflict") return;
     if (learn.kind === "capture") {
       const control = this.controls.get(learn.target);
-      if (!control || (control.target.kind === "action" && message.value < ACTIVATION_THRESHOLD))
+      if (
+        !control ||
+        ("activate" in control ? message.value < ACTIVATION_THRESHOLD : control.isLocked())
+      )
         return;
       const next = { target: learn.target, channel: message.channel, cc: message.cc };
       const replaced = assignments.filter(
@@ -155,6 +158,8 @@ export class MidiLearn {
       return;
     }
 
+    // Ignored messages must not arm pickup or update its last crossing position.
+    if (control.isLocked()) return;
     const revision = control.getRevision();
     const last = this.pickups.get(assignment.target);
     const previous = last?.revision === revision ? last : undefined;

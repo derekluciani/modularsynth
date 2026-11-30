@@ -1,8 +1,8 @@
-import { SEQUENCER_ID } from "./sequencerPattern";
-import { createSequencerTransport } from "./sequencerTransport";
-import type { AudioModuleRegistryItem } from "./types";
+import { SEQUENCER_ID, type OscillatorId } from "./sequencerPattern";
+import { createSequencerTransport, type TrackAudio } from "./sequencerTransport";
+import type { AudioModuleRegistryItem, OscillatorSequencePorts, SequenceOutput } from "./types";
 
-export function createSequencerSignals(context: BaseAudioContext) {
+function createSequencerSignals(context: BaseAudioContext, destination: OscillatorSequencePorts) {
   const pitch = context.createConstantSource();
   const knobMute = context.createConstantSource();
   const gate = context.createConstantSource();
@@ -17,8 +17,8 @@ export function createSequencerSignals(context: BaseAudioContext) {
   const gateSmoother = context.createIIRFilter([blend], [1, blend - 1]);
   gate.connect(gateSmoother);
 
-  const automation = {
-    now: () => context.currentTime,
+  const automation: TrackAudio = {
+    suppress: destination.suppress,
     cancelFrom(time: number) {
       for (const source of [pitch, knobMute, gate]) source.offset.cancelScheduledValues(time);
     },
@@ -30,12 +30,29 @@ export function createSequencerSignals(context: BaseAudioContext) {
       gate.offset.setValueAtTime(open ? 1 : 0, time);
     },
   };
-  const ports = { kind: "source", pitch, knobMute, gate: gateSmoother } satisfies NonNullable<
-    AudioModuleRegistryItem["sequencePorts"]
-  >;
   return {
     automation,
-    ports,
+    connect(output: SequenceOutput) {
+      if (output === "pitch") {
+        pitch.connect(destination.pitch);
+        try {
+          knobMute.connect(destination.knobGain);
+        } catch (error) {
+          pitch.disconnect(destination.pitch);
+          throw error;
+        }
+        return () => {
+          knobMute.disconnect(destination.knobGain);
+          pitch.disconnect(destination.pitch);
+        };
+      }
+      gateSmoother.connect(destination.gate);
+      destination.gate.value = 0;
+      return () => {
+        destination.gate.value = 1;
+        gateSmoother.disconnect(destination.gate);
+      };
+    },
     dispose() {
       for (const source of [pitch, knobMute, gate]) {
         source.stop();
@@ -46,10 +63,56 @@ export function createSequencerSignals(context: BaseAudioContext) {
   };
 }
 
+export function createSequencerRouting(
+  context: BaseAudioContext,
+  transport: ReturnType<typeof createSequencerTransport>,
+) {
+  const tracks = new Map<
+    OscillatorId,
+    {
+      signals: ReturnType<typeof createSequencerSignals>;
+      cables: Set<SequenceOutput>;
+    }
+  >();
+  return {
+    kind: "source",
+    connect({ id, output, destination }) {
+      const existing = tracks.get(id);
+      const track = existing ?? {
+        signals: createSequencerSignals(context, destination),
+        cables: new Set<SequenceOutput>(),
+      };
+      let disconnect: () => void;
+      try {
+        disconnect = track.signals.connect(output);
+      } catch (error) {
+        if (!existing) track.signals.dispose();
+        throw error;
+      }
+      track.cables.add(output);
+      if (!existing) {
+        tracks.set(id, track);
+        transport.attach(id, track.signals.automation);
+      }
+      return () => {
+        try {
+          disconnect();
+        } finally {
+          track.cables.delete(output);
+          if (track.cables.size === 0) {
+            tracks.delete(id);
+            transport.detach(id);
+            track.signals.dispose();
+          }
+        }
+      };
+    },
+  } satisfies NonNullable<AudioModuleRegistryItem["sequencePorts"]>;
+}
+
 export function createSequencerAudio(context: AudioContext) {
-  const signals = createSequencerSignals(context);
   const transport = createSequencerTransport({
-    ...signals.automation,
+    now: () => context.currentTime,
     isRunning: () => context.state === "running",
     resume: () => context.resume(),
   });
@@ -59,9 +122,9 @@ export function createSequencerAudio(context: AudioContext) {
     inputs: {},
     outputs: {},
     params: {},
-    sequencePorts: signals.ports,
-    getState: () => transport.getSnapshot().pattern,
-    setState: transport.load,
+    sequencePorts: createSequencerRouting(context, transport),
+    getState: () => transport.save(),
+    setState: (state) => transport.load(state),
   };
   let timer: ReturnType<typeof setInterval> | undefined;
   function clearTimer() {
@@ -81,8 +144,7 @@ export function createSequencerAudio(context: AudioContext) {
     dispose() {
       unsubscribe();
       clearTimer();
-      transport.load(undefined);
-      signals.dispose();
+      transport.stop();
     },
   };
 }
@@ -103,6 +165,7 @@ export function createOscillatorVoice({
   const knobGain = context.createGain();
   const gain = context.createGain();
   const gate = context.createGain();
+  const mask = context.createGain();
   osc.type = waveform;
   osc.frequency.value = 0;
   knob.offset.value = frequency;
@@ -111,20 +174,27 @@ export function createOscillatorVoice({
   // Sequence Pitch and FM sum at frequency. The knob runs underneath and is bypassed
   // only while Pitch is patched AND the sequencer has played a note since patch load.
   knob.connect(knobGain).connect(osc.frequency);
-  osc.connect(gain).connect(gate);
+  // Mask the source after its level and gate, before any downstream effects.
+  osc.connect(gain).connect(gate).connect(mask);
   knob.start();
   osc.start();
-  const sequencePorts = {
+  let suppressed = false;
+  const sequencePorts: OscillatorSequencePorts = {
     kind: "oscillator",
     pitch: osc.frequency,
     knobGain: knobGain.gain,
     gate: gate.gain,
-  } satisfies NonNullable<AudioModuleRegistryItem["sequencePorts"]>;
+    suppress(next) {
+      if (suppressed === next) return;
+      suppressed = next;
+      mask.gain.setTargetAtTime(next ? 0 : 1, context.currentTime, 0.001);
+    },
+  };
   return {
     osc,
     knob,
     gain,
-    output: gate,
+    output: mask,
     sequencePorts,
     dispose() {
       knob.stop();
@@ -134,6 +204,7 @@ export function createOscillatorVoice({
       osc.disconnect();
       gain.disconnect();
       gate.disconnect();
+      mask.disconnect();
     },
   };
 }

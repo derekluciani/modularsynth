@@ -1,3 +1,4 @@
+import { isOscillatorId, SEQUENCER_ID } from "./sequencerPattern";
 import type { AudioModuleRegistryItem, Connection } from "./types";
 
 const AMPLITUDE_SMOOTHING_SECONDS = 0.002;
@@ -38,47 +39,40 @@ interface CablePorts {
 export const SEQUENCE_OUTPUTS = { pitch: "Pitch", gate: "Gate" };
 export const SEQUENCE_INPUTS = { sequencePitch: "Sequence Pitch", gate: "Gate" };
 
-export function allowsCable({
-  sourceModule,
-  sourceNodeName,
-  destModule,
-  destInputName,
-}: CablePorts) {
-  if (sourceModule.type === "Sequencer") {
-    return (
-      sourceModule.sequencePorts?.kind === "source" &&
-      destModule.type === "Oscillator" &&
-      destModule.sequencePorts?.kind === "oscillator" &&
-      ((sourceNodeName === "pitch" && destInputName === "sequencePitch") ||
-        (sourceNodeName === "gate" && destInputName === "gate"))
-    );
-  }
-  return !Object.hasOwn(SEQUENCE_INPUTS, destInputName);
+export function hasSequencePitch(connections: readonly Connection[], oscillatorId: string) {
+  return connections.some(
+    ({ sourceModuleId, sourceNodeName, destModuleId, destInputName }) =>
+      sourceModuleId === SEQUENCER_ID &&
+      sourceNodeName === "pitch" &&
+      destModuleId === oscillatorId &&
+      destInputName === "sequencePitch",
+  );
 }
 
-function connectSequenceCable({ sourceModule, destModule, destInputName }: CablePorts) {
+function sequenceRoute({ sourceModule, sourceNodeName, destModule, destInputName }: CablePorts) {
   const source = sourceModule.sequencePorts;
-  const dest = destModule.sequencePorts;
-  if (source?.kind !== "source" || dest?.kind !== "oscillator") return;
-  if (destInputName === "sequencePitch") {
-    source.pitch.connect(dest.pitch);
-    try {
-      source.knobMute.connect(dest.knobGain);
-    } catch (error) {
-      source.pitch.disconnect(dest.pitch);
-      throw error;
-    }
-    return () => {
-      source.knobMute.disconnect(dest.knobGain);
-      source.pitch.disconnect(dest.pitch);
-    };
+  const destination = destModule.sequencePorts;
+  const id = destModule.id;
+  if (
+    sourceModule.type !== "Sequencer" ||
+    source?.kind !== "source" ||
+    destModule.type !== "Oscillator" ||
+    destination?.kind !== "oscillator" ||
+    !isOscillatorId(id)
+  )
+    return;
+  if (
+    (sourceNodeName === "pitch" && destInputName === "sequencePitch") ||
+    (sourceNodeName === "gate" && destInputName === "gate")
+  ) {
+    return () => source.connect({ id, output: sourceNodeName, destination });
   }
-  source.gate.connect(dest.gate);
-  dest.gate.value = 0;
-  return () => {
-    dest.gate.value = 1;
-    source.gate.disconnect(dest.gate);
-  };
+}
+
+export function allowsCable(ports: CablePorts) {
+  return ports.sourceModule.type === "Sequencer"
+    ? sequenceRoute(ports) !== undefined
+    : !Object.hasOwn(SEQUENCE_INPUTS, ports.destInputName);
 }
 
 export function createPatchConnections() {
@@ -99,8 +93,9 @@ export function createPatchConnections() {
 
     if (sourceModule.type === "Sequencer") {
       try {
-        const detach = connectSequenceCable(ports);
-        if (!detach) return false;
+        const attach = sequenceRoute(ports);
+        if (!attach) return false;
+        const detach = attach();
         cables.set(id, { connection: { ...connection, isParam: true }, detach });
         return true;
       } catch (err) {

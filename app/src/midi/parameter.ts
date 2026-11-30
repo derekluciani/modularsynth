@@ -41,7 +41,7 @@ export function logarithmicSlider({
 }
 
 type TargetOptions = Omit<Target, "kind" | "id"> & { parameterId: string };
-export type ParameterOptions = TargetOptions & { scale: SliderScale };
+export type ParameterOptions = TargetOptions & { scale: SliderScale; isLocked?: () => boolean };
 
 export function createActionControl({
   options: { moduleId, moduleName, parameterId, label },
@@ -61,7 +61,7 @@ export function createActionControl({
 }
 
 export function createParameterControl({
-  options: { moduleId, moduleName, parameterId, label, scale },
+  options: { moduleId, moduleName, parameterId, label, scale, isLocked = () => false },
   initialValue,
   setValue,
 }: {
@@ -86,6 +86,7 @@ export function createParameterControl({
 
   return {
     target,
+    isLocked,
     getRevision: () => revision,
     getPosition: () =>
       Math.max(0, Math.min(1, (scale.toSlider(value) - scale.min) / (scale.max - scale.min))),
@@ -99,6 +100,7 @@ export function createParameterControl({
       write(scale.fromSlider(bounded));
     },
     setFromScreen(sliderPosition: number) {
+      if (isLocked()) return;
       revision++;
       write(scale.fromSlider(sliderPosition));
     },

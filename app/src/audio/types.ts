@@ -1,4 +1,14 @@
+import type { OscillatorId } from "./sequencerPattern";
 import type { createSequencerTransport } from "./sequencerTransport";
+
+export type SequenceOutput = "pitch" | "gate";
+export type OscillatorSequencePorts = {
+  kind: "oscillator";
+  pitch: AudioParam;
+  knobGain: AudioParam;
+  gate: AudioParam;
+  suppress: (suppressed: boolean) => void;
+};
 
 export type ModuleType =
   | "Sequencer"
@@ -20,8 +30,15 @@ export interface AudioModuleRegistryItem {
   getState: () => Record<string, unknown>;
   setState: (state: Record<string, unknown>) => void;
   sequencePorts?:
-    | { kind: "source"; pitch: AudioNode; knobMute: AudioNode; gate: AudioNode }
-    | { kind: "oscillator"; pitch: AudioParam; knobGain: AudioParam; gate: AudioParam };
+    | {
+        kind: "source";
+        connect: (route: {
+          id: OscillatorId;
+          output: SequenceOutput;
+          destination: OscillatorSequencePorts;
+        }) => () => void;
+      }
+    | OscillatorSequencePorts;
 }
 
 export interface Connection {
@@ -60,6 +77,7 @@ export interface AudioContextType {
   patchLoadMessage: string | null;
   modules: Record<string, AudioModuleRegistryItem>;
   connections: Connection[];
+  isOscillatorTuningLocked: (id: string) => boolean;
   registerModule: (id: string, data: AudioModuleRegistryItem) => void;
   unregisterModule: (id: string) => void;
   connect: (sourceId: string, sourceNode: string, destId: string, destInput: string) => void;

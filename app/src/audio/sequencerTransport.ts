@@ -1,17 +1,35 @@
-import { noteFrequency, parsePattern, REST, stepDuration, type Pattern } from "./sequencerPattern";
+import {
+  noteFrequency,
+  OSCILLATOR_IDS,
+  parseBpm,
+  parsePattern,
+  RATE_BEATS,
+  readSequencePatch,
+  type OscillatorId,
+  type Pattern,
+} from "./sequencerPattern";
 
-type SequencerAudio = {
-  now: () => number;
-  isRunning: () => boolean;
-  resume: () => Promise<void>;
+export type TrackAudio = {
   cancelFrom: (time: number) => void;
   pitch: (frequency: number | null, time: number) => void;
   gate: (open: boolean, time: number) => void;
+  suppress: (suppressed: boolean) => void;
 };
 
-type TransportView =
-  | { kind: "stopped"; needsAudio: boolean }
-  | { kind: "playing"; playhead: number | null };
+type AudioClock = {
+  now: () => number;
+  isRunning: () => boolean;
+  resume: () => Promise<void>;
+};
+
+type TransportView = { kind: "stopped"; needsAudio: boolean } | { kind: "playing" };
+
+export type TrackView = {
+  id: OscillatorId;
+  pattern: Pattern;
+  playhead: number | null;
+  solo: boolean;
+};
 
 type PlannedStep = {
   index: number;
@@ -21,116 +39,172 @@ type PlannedStep = {
   frequency: number | null;
 };
 
-type Playback = {
-  firstTime: number;
+type TrackRun = {
+  firstBeat: number;
   played: PlannedStep | null;
   pending: PlannedStep[];
 };
 
-type Snapshot = { pattern: Pattern; transport: TransportView };
+type Track = {
+  audio: TrackAudio;
+  pattern: Pattern;
+  run: TrackRun | null;
+  lastFrequency: number | null;
+};
+
+type Bpm = ReturnType<typeof parseBpm>;
+type Snapshot = { bpm: Bpm; tracks: readonly TrackView[]; transport: TransportView };
 const LOOKAHEAD_SECONDS = 0.08;
 const START_LEAD_SECONDS = 0.01;
+const newRun = (firstBeat: number): TrackRun => ({ firstBeat, played: null, pending: [] });
 
-export function createSequencerTransport(audio: SequencerAudio) {
-  let snapshot: Snapshot = {
-    pattern: parsePattern(undefined),
-    transport: { kind: "stopped", needsAudio: false },
-  };
-  let playback: Playback | null = null;
-  let lastFrequency: number | null = null;
+export function createSequencerTransport(clock: AudioClock) {
+  let transport: TransportView = { kind: "stopped", needsAudio: false };
+  let bpm = parseBpm(undefined);
+  let snapshot: Snapshot = { bpm, tracks: [], transport };
+  const tracks = new Map<OscillatorId, Track>();
+  let solo: OscillatorId | null = null;
+  let beatAnchor = { time: 0, beat: 0 };
   let commandRevision = 0;
   const listeners = new Set<() => void>();
+  const timeAtBeat = (beat: number) => beatAnchor.time + ((beat - beatAnchor.beat) * 60) / bpm;
+  const beatAtTime = (time: number) => beatAnchor.beat + ((time - beatAnchor.time) * bpm) / 60;
+  const isSuppressed = (id: OscillatorId, track: Track) =>
+    solo === null ? track.pattern.muted : solo !== id;
 
-  function publish(next: Snapshot) {
-    const { transport: before } = snapshot;
-    const { transport: after } = next;
-    const sameView =
-      before.kind === "stopped"
-        ? after.kind === "stopped" && before.needsAudio === after.needsAudio
-        : after.kind === "playing" && before.playhead === after.playhead;
-    if (snapshot.pattern === next.pattern && sameView) return;
-    snapshot = next;
+  function publish() {
+    const views = OSCILLATOR_IDS.flatMap((id): TrackView[] => {
+      const track = tracks.get(id);
+      return track
+        ? [
+            {
+              id,
+              pattern: track.pattern,
+              solo: solo === id,
+              playhead: isSuppressed(id, track) ? null : (track.run?.played?.index ?? null),
+            },
+          ]
+        : [];
+    });
+    if (
+      snapshot.bpm === bpm &&
+      snapshot.transport === transport &&
+      snapshot.tracks.length === views.length &&
+      views.every((view, index) => {
+        const before = snapshot.tracks[index];
+        return (
+          before.id === view.id &&
+          before.pattern === view.pattern &&
+          before.solo === view.solo &&
+          before.playhead === view.playhead
+        );
+      })
+    )
+      return;
+    snapshot = { bpm, tracks: views, transport };
     listeners.forEach((listener) => listener());
   }
 
-  function commitPlayed(run: Playback, now: number) {
-    while (run.pending[0] && run.pending[0].start <= now) {
+  function commitPlayed(track: Track, now: number) {
+    const run = track.run;
+    if (!run) return;
+    while (run.pending[0] && timeAtBeat(run.pending[0].start) <= now) {
       const step = run.pending.shift();
       if (!step) break;
       run.played = step;
-      if (step.frequency !== null) lastFrequency = step.frequency;
+      if (step.frequency !== null) track.lastFrequency = step.frequency;
     }
   }
 
-  function schedule(run: Playback, pattern: Pattern, now: number) {
-    let previous = run.pending.at(-1) ?? run.played;
-    // After a stalled scheduler, don't dump missed transitions onto the same audio frame.
-    let start = Math.max(previous?.end ?? run.firstTime, now);
-    const duration = stepDuration(pattern);
-    while (start <= now + LOOKAHEAD_SECONDS) {
-      const nextIndex = previous ? previous.index + 1 : 0;
-      const index = nextIndex >= pattern.loopLength ? 0 : nextIndex;
-      const step = pattern.steps[index] ?? REST;
-      const frequency = step.kind === "note" ? noteFrequency(step.pitch) : null;
-      const end = start + duration;
-      const gateEnd =
-        pattern.gateLength === 100 ? end : start + duration * (pattern.gateLength / 100);
-      if (frequency === null) {
-        audio.gate(false, start);
-      } else {
-        audio.pitch(frequency, start);
-        if (!previous || previous.frequency === null || previous.gateEnd < start)
-          audio.gate(true, start);
-        if (gateEnd < end) audio.gate(false, gateEnd);
+  function schedule(track: Track, now: number) {
+    const { run, pattern, audio } = track;
+    if (!run) return;
+    const previous = run.pending.at(-1) ?? run.played;
+    const duration = RATE_BEATS[pattern.rate];
+    let start = previous?.end ?? run.firstBeat;
+    const next = (previous?.index ?? -1) + 1;
+    let index = next >= pattern.loopLength ? 0 : next;
+    const frequencyAt = (stepIndex: number) => {
+      const step = pattern.steps[stepIndex];
+      return step?.kind === "note" ? noteFrequency(step.pitch) : null;
+    };
+
+    // When timers stall, skip elapsed steps without moving the track off the shared beat grid.
+    const skipped = Math.max(0, Math.floor((beatAtTime(now) - start) / duration));
+    if (skipped > 0) {
+      for (let back = 1; back <= Math.min(skipped, pattern.loopLength); back++) {
+        const frequency = frequencyAt((index + skipped - back) % pattern.loopLength);
+        if (frequency === null) continue;
+        track.lastFrequency = frequency;
+        audio.pitch(frequency, now);
+        break;
       }
-      previous = { index, start, end, gateEnd, frequency };
-      run.pending.push(previous);
+      start += skipped * duration;
+      index = (index + skipped) % pattern.loopLength;
+    }
+
+    while (timeAtBeat(start) <= now + LOOKAHEAD_SECONDS) {
+      const frequency = frequencyAt(index);
+      const end = start + duration;
+      const gateEnd = start + duration * (pattern.gateLength / 100);
+      const at = Math.max(timeAtBeat(start), now);
+      const off = timeAtBeat(gateEnd);
+      if (frequency !== null) audio.pitch(frequency, at);
+      audio.gate(frequency !== null && at < off, at);
+      if (frequency !== null && at < off) audio.gate(false, off);
+      run.pending.push({ index, start, end, gateEnd, frequency });
       start = end;
+      index = (index + 1) % pattern.loopLength;
     }
   }
 
-  function tick(pattern = snapshot.pattern) {
-    if (!playback) return;
-    const now = audio.now();
-    commitPlayed(playback, now);
-    schedule(playback, pattern, now);
-    commitPlayed(playback, now);
-    publish({ pattern, transport: { kind: "playing", playhead: playback.played?.index ?? null } });
+  function tick() {
+    if (transport.kind !== "playing") return;
+    const now = clock.now();
+    for (const track of tracks.values()) {
+      commitPlayed(track, now);
+      schedule(track, now);
+      commitPlayed(track, now);
+    }
+    publish();
   }
 
-  function setPattern(pattern: Pattern) {
-    if (!playback) {
-      publish({ ...snapshot, pattern });
+  function stop() {
+    commandRevision++;
+    if (transport.kind === "stopped" && !transport.needsAudio) {
+      publish();
       return;
     }
-    commitPlayed(playback, audio.now());
-    const imminent = playback.pending[0];
-    if (imminent) {
-      // Keep the sounding step (including its scheduled gate-off), but replan unplayed steps.
-      audio.cancelFrom(imminent.start);
-      playback.pending = [];
+    const now = clock.now();
+    for (const track of tracks.values()) {
+      if (!track.run) continue;
+      commitPlayed(track, now);
+      track.run = null;
+      track.audio.cancelFrom(now);
+      track.audio.pitch(track.lastFrequency, now);
+      track.audio.gate(false, now);
     }
-    tick(pattern);
+    transport = { kind: "stopped", needsAudio: false };
+    publish();
   }
 
   function play() {
-    if (playback) return;
-    if (!audio.isRunning()) {
-      publish({ ...snapshot, transport: { kind: "stopped", needsAudio: true } });
+    if (tracks.size === 0 || transport.kind === "playing") return;
+    if (!clock.isRunning()) {
+      transport = { kind: "stopped", needsAudio: true };
+      publish();
       return;
     }
-    playback = { firstTime: audio.now() + START_LEAD_SECONDS, played: null, pending: [] };
+    beatAnchor = { time: clock.now() + START_LEAD_SECONDS, beat: 0 };
+    for (const track of tracks.values()) track.run = newRun(0);
+    transport = { kind: "playing" };
     tick();
   }
 
-  function halt(reset: boolean) {
-    const now = audio.now();
-    if (playback) commitPlayed(playback, now);
-    playback = null;
-    if (reset) lastFrequency = null;
-    audio.cancelFrom(now);
-    audio.pitch(lastFrequency, now);
-    audio.gate(false, now);
+  function applySuppression() {
+    for (const [id, track] of tracks) track.audio.suppress(isSuppressed(id, track));
+    tick();
+    publish();
   }
 
   return {
@@ -141,31 +215,106 @@ export function createSequencerTransport(audio: SequencerAudio) {
         listeners.delete(listener);
       };
     },
-    tick: () => tick(),
-    setPattern,
+    tick,
+    attach(id: OscillatorId, audio: TrackAudio) {
+      const now = clock.now();
+      const nextBeat = Math.max(0, Math.floor(beatAtTime(now)) + 1);
+      tracks.set(id, {
+        audio,
+        pattern: parsePattern(undefined),
+        run: transport.kind === "playing" ? newRun(nextBeat) : null,
+        lastFrequency: null,
+      });
+      applySuppression();
+    },
+    detach(id: OscillatorId) {
+      const track = tracks.get(id);
+      if (!track) return;
+      tracks.delete(id);
+      track.audio.suppress(false);
+      if (solo === id) solo = null;
+      if (tracks.size === 0) stop();
+      else applySuppression();
+    },
+    setBpm(next: Bpm) {
+      if (next === bpm) return;
+      const now = clock.now();
+      const beat = beatAtTime(now);
+      for (const track of tracks.values()) commitPlayed(track, now);
+      beatAnchor = { time: now, beat };
+      bpm = next;
+      for (const { run, audio, lastFrequency } of tracks.values()) {
+        if (!run) continue;
+        run.pending = [];
+        audio.cancelFrom(now);
+        audio.pitch(lastFrequency, now);
+        const off = run.played ? timeAtBeat(run.played.gateEnd) : now;
+        const open = run.played !== null && run.played.frequency !== null && off > now;
+        audio.gate(open, now);
+        if (open) audio.gate(false, off);
+      }
+      tick();
+      publish();
+    },
+    updatePattern(id: OscillatorId, update: (pattern: Pattern) => Pattern) {
+      const track = tracks.get(id);
+      if (!track) return;
+      const before = track.pattern;
+      track.pattern = update(before);
+      // Preserve the sounding step (and its gate-off) but replan unplayed edits.
+      const now = clock.now();
+      commitPlayed(track, now);
+      const upcoming = track.run?.pending[0];
+      if (
+        track.run &&
+        upcoming &&
+        (before.steps !== track.pattern.steps ||
+          before.loopLength !== track.pattern.loopLength ||
+          before.rate !== track.pattern.rate ||
+          before.gateLength !== track.pattern.gateLength)
+      ) {
+        track.audio.cancelFrom(timeAtBeat(upcoming.start));
+        track.run.pending = [];
+      }
+      applySuppression();
+    },
+    toggleSolo(id: OscillatorId) {
+      if (!tracks.has(id)) return;
+      solo = solo === id ? null : id;
+      applySuppression();
+    },
     play,
     async playFromScreen() {
-      if (playback) return;
+      if (tracks.size === 0 || transport.kind === "playing") return;
       const revision = ++commandRevision;
-      if (!audio.isRunning()) {
+      if (!clock.isRunning()) {
         try {
-          await audio.resume();
+          await clock.resume();
         } catch {
-          // Leave stopped with the same audio-enable prompt if resume was denied.
+          // Leave stopped with the audio-enable prompt if resume was denied.
         }
       }
       if (revision === commandRevision) play();
     },
-    stop: () => {
-      commandRevision++;
-      if (!playback) return;
-      halt(false);
-      publish({ ...snapshot, transport: { kind: "stopped", needsAudio: false } });
+    stop,
+    save() {
+      return {
+        version: 2,
+        bpm,
+        tracks: Object.fromEntries([...tracks].map(([id, track]) => [id, track.pattern])),
+      };
     },
-    load: (value: unknown) => {
-      commandRevision++;
-      halt(true);
-      publish({ pattern: parsePattern(value), transport: { kind: "stopped", needsAudio: false } });
+    load(value: unknown) {
+      stop();
+      const state = readSequencePatch(value);
+      bpm = state?.bpm ?? parseBpm(undefined);
+      solo = null;
+      for (const [id, track] of tracks) {
+        track.pattern = state?.tracks.get(id) ?? parsePattern(undefined);
+        track.lastFrequency = null;
+        track.audio.pitch(null, clock.now());
+      }
+      applySuppression();
     },
   };
 }
