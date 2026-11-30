@@ -3,6 +3,8 @@ class RandomProcessor extends AudioWorkletProcessor {
     super();
     this.lastUpdate = 0;
     this.sampleHoldValue = 0;
+    // A suspended AudioContext can receive this before any render quantum runs.
+    this.port.postMessage("ready");
   }
 
   static get parameterDescriptors() {

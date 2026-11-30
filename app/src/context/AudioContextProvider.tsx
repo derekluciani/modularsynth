@@ -86,8 +86,21 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
     let disposed = false;
     let worklet: AudioWorkletNode | undefined;
     let output: GainNode | undefined;
+    const workletEvents = new AbortController();
+    const disposeWorklet = () => {
+      workletEvents.abort();
+      if (worklet) {
+        worklet.port.onmessage = null;
+        worklet.port.close();
+        worklet.disconnect();
+        worklet = undefined;
+      }
+      output?.disconnect();
+      output = undefined;
+    };
     const reportWorkletFailure = (error: unknown) => {
       if (disposed) return;
+      disposeWorklet();
       console.error("Random audio worklet failed:", error);
       setRandomWorklet({ kind: "failed" });
     };
@@ -95,14 +108,23 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
       try {
         await ctx.audioWorklet.addModule("/processors/random-processor.js");
         if (disposed) return;
-        worklet = new AudioWorkletNode(ctx, "random-processor");
-        const rate = worklet.parameters.get(RANDOM_RATE);
+        const node = new AudioWorkletNode(ctx, "random-processor");
+        worklet = node;
+        node.addEventListener("processorerror", reportWorkletFailure, {
+          signal: workletEvents.signal,
+        });
+        const rate = node.parameters.get(RANDOM_RATE);
         if (!rate) throw new Error("Random worklet is missing its rate parameter");
-        output = ctx.createGain();
-        output.gain.value = 0;
-        worklet.connect(output);
-        worklet.addEventListener("processorerror", reportWorkletFailure, { once: true });
-        setRandomWorklet({ kind: "ready", output, rate });
+        const gain = ctx.createGain();
+        output = gain;
+        gain.gain.value = 0;
+        node.connect(gain);
+        // The node constructor returns before the processor constructor finishes.
+        node.port.onmessage = ({ data }: MessageEvent<unknown>) => {
+          if (data !== "ready") return;
+          node.port.onmessage = null;
+          setRandomWorklet({ kind: "ready", output: gain, rate });
+        };
       } catch (error) {
         reportWorkletFailure(error);
       }
@@ -113,10 +135,9 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
       disposed = true;
       latestLoad.current = null;
       clearTimeout(cableRestoreTimer.current);
+      cableRestoreTimer.current = undefined;
       patchConnections.clear();
-      worklet?.removeEventListener("processorerror", reportWorkletFailure);
-      worklet?.disconnect();
-      output?.disconnect();
+      disposeWorklet();
       sequencerAudio.dispose();
       void ctx.close().catch((error) => console.error("Failed to close AudioContext:", error));
     };
@@ -187,19 +208,19 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
   );
 
   const clearConnections = useCallback(() => {
+    clearTimeout(cableRestoreTimer.current);
+    cableRestoreTimer.current = undefined;
     patchConnections.clear();
     setConnections([]);
   }, [patchConnections]);
 
   const resetConnections = useCallback(() => {
-    clearTimeout(cableRestoreTimer.current);
     publishPatchLoad({ kind: "idle" });
     clearConnections();
   }, [clearConnections, publishPatchLoad]);
 
   const loadPatch = useCallback(
     (input: Patch | File) => {
-      clearTimeout(cableRestoreTimer.current);
       if (!(input instanceof File)) {
         publishPatchLoad({ kind: "waiting", patch: input });
         return;
@@ -242,7 +263,8 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
         });
         return;
       }
-      if (!getModule(modules, RANDOM_ID)?.outputs[RANDOM_OUTPUT]) return;
+      if (randomWorklet.kind !== "ready" || !getModule(modules, RANDOM_ID)?.outputs[RANDOM_OUTPUT])
+        return;
     }
 
     // Replace the live graph only after the explicit request can be applied.
@@ -252,12 +274,12 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
       if (id !== SEQUENCER_ID) getModule(modules, id)?.setState(state);
     }
 
-    // Let parameter effects run before connecting the patch's cables.
-    const applied: PatchLoad = { kind: "idle" };
-    publishPatchLoad(applied);
+    // Let parameter effects run before connecting the patch's cables. Only another
+    // accepted patch or a graph reset can cancel this restore, not a pending request.
+    publishPatchLoad({ kind: "idle" });
     if (prepared.connections.length > 0) {
       cableRestoreTimer.current = setTimeout(() => {
-        if (latestLoad.current !== applied) return;
+        cableRestoreTimer.current = undefined;
         prepared.connections.forEach(connectCable);
         setConnections(patchConnections.getConnections());
       }, 50);
