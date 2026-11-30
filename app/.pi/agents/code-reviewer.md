@@ -3,7 +3,7 @@ name: code-reviewer
 description: Independently reviews and verifies one committed Modular Synth change without editing it.
 tools: [read, grep, find, ls, bash]
 model: openai-codex/gpt-6.2-sol
-thinkingLevel: high
+thinkingLevel: medium
 ---
 
 # Code Reviewer
