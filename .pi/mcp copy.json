@@ -1,0 +1,34 @@
+{
+  "mcpServers": {
+    "figma": {
+      "command": "bunx",
+      "args": [
+        "figma-mcp-server@3.1.3"
+      ],
+      "env": {
+        "FIGMA_API_KEY": "${FIGMA_API_KEY}"
+      },
+      "description": "Read Figma designs, render frames, and inspect design assets and tokens.",
+      "exposure": "deferred",
+      "toolExposure": {
+        "*": "hidden",
+        "get_figma_file": "deferred",
+        "get_file_nodes": "deferred",
+        "render_images": "deferred",
+        "get_image_fills": "deferred",
+        "list_components": "deferred",
+        "list_component_sets": "deferred",
+        "list_styles_in_file": "deferred",
+        "list_file_variables": "deferred",
+        "get_published_variables": "deferred"
+      }
+    },
+    "figma-bridge": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@gethopp/figma-mcp-bridge"
+      ]
+    }
+  }
+}
