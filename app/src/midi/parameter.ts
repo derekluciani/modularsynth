@@ -5,6 +5,7 @@ export const isTargetId = (input: unknown): input is TargetId =>
   typeof input === "string" && /^[a-zA-Z0-9_-]+\/[a-zA-Z0-9_-]+$/.test(input);
 
 export type Target = {
+  kind: "continuous" | "action";
   id: TargetId;
   moduleId: string;
   moduleName: string;
@@ -39,7 +40,25 @@ export function logarithmicSlider({
   };
 }
 
-export type ParameterOptions = Omit<Target, "id"> & { parameterId: string; scale: SliderScale };
+type TargetOptions = Omit<Target, "kind" | "id"> & { parameterId: string };
+export type ParameterOptions = TargetOptions & { scale: SliderScale };
+
+export function createActionControl({
+  options: { moduleId, moduleName, parameterId, label },
+  activate,
+}: {
+  options: TargetOptions;
+  activate: () => void;
+}) {
+  const target = {
+    kind: "action",
+    id: `${moduleId}/${parameterId}`,
+    moduleId,
+    moduleName,
+    label,
+  } satisfies Target;
+  return { target, activate };
+}
 
 export function createParameterControl({
   options: { moduleId, moduleName, parameterId, label, scale },
@@ -50,7 +69,13 @@ export function createParameterControl({
   initialValue: number;
   setValue: (value: number) => void;
 }) {
-  const target: Target = { id: `${moduleId}/${parameterId}`, moduleId, moduleName, label };
+  const target = {
+    kind: "continuous",
+    id: `${moduleId}/${parameterId}`,
+    moduleId,
+    moduleName,
+    label,
+  } satisfies Target;
   let value = initialValue;
   let revision = 0;
 
@@ -92,4 +117,6 @@ export function createParameterControl({
   };
 }
 
-export type ParameterControl = ReturnType<typeof createParameterControl>;
+export type MidiControl =
+  | ReturnType<typeof createParameterControl>
+  | ReturnType<typeof createActionControl>;

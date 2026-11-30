@@ -20,22 +20,22 @@ const context = new AudioContext();
 console.log(context.state); // "running", "suspended", "closed", or "interrupted"
 
 // Access key properties
-console.log(context.sampleRate);      // e.g., 48000 (Hz)
-console.log(context.currentTime);     // Current playback time in seconds
-console.log(context.destination);     // Final output node
-console.log(context.listener);        // AudioListener for 3D audio
+console.log(context.sampleRate); // e.g., 48000 (Hz)
+console.log(context.currentTime); // Current playback time in seconds
+console.log(context.destination); // Final output node
+console.log(context.listener); // AudioListener for 3D audio
 
 // Resume audio context (required in many browsers after user interaction)
-document.addEventListener('click', async () => {
-    if (context.state === 'suspended') {
-        await context.resume();
-        console.log('AudioContext resumed');
-    }
+document.addEventListener("click", async () => {
+  if (context.state === "suspended") {
+    await context.resume();
+    console.log("AudioContext resumed");
+  }
 });
 
 // Suspend and close context
-await context.suspend();  // Pause audio processing
-await context.close();    // Close context and release resources
+await context.suspend(); // Pause audio processing
+await context.close(); // Close context and release resources
 ```
 
 ### OfflineAudioContext - Non-realtime Audio Rendering
@@ -45,9 +45,9 @@ OfflineAudioContext renders audio to an AudioBuffer instead of outputting to spe
 ```javascript
 // Create offline context: 2 channels, 5 seconds at 44.1kHz
 const offlineContext = new OfflineAudioContext({
-    numberOfChannels: 2,
-    length: 44100 * 5,
-    sampleRate: 44100
+  numberOfChannels: 2,
+  length: 44100 * 5,
+  sampleRate: 44100,
 });
 
 // Build audio graph
@@ -88,15 +88,15 @@ const context = new AudioContext();
 
 // Create oscillator with different waveforms
 const sine = context.createOscillator();
-sine.type = 'sine';
-sine.frequency.value = 440;  // A4 note
+sine.type = "sine";
+sine.frequency.value = 440; // A4 note
 
 const square = context.createOscillator();
-square.type = 'square';
-square.frequency.value = 220;  // A3 note
+square.type = "square";
+square.frequency.value = 220; // A3 note
 
 // Use detune for fine-tuning (in cents, 100 cents = 1 semitone)
-square.detune.value = 5;  // Slightly sharp
+square.detune.value = 5; // Slightly sharp
 
 // Create gain nodes for mixing
 const sineGain = context.createGain();
@@ -111,9 +111,9 @@ square.connect(squareGain).connect(context.destination);
 // Start and stop at specific times
 const now = context.currentTime;
 sine.start(now);
-sine.stop(now + 2);  // Play for 2 seconds
+sine.stop(now + 2); // Play for 2 seconds
 
-square.start(now + 0.5);  // Start 500ms later
+square.start(now + 0.5); // Start 500ms later
 square.stop(now + 2.5);
 
 // Create custom waveform using PeriodicWave
@@ -136,44 +136,44 @@ const context = new AudioContext();
 
 // Load audio file via fetch
 async function loadSound(url) {
-    const response = await fetch(url);
-    const arrayBuffer = await response.arrayBuffer();
-    return await context.decodeAudioData(arrayBuffer);
+  const response = await fetch(url);
+  const arrayBuffer = await response.arrayBuffer();
+  return await context.decodeAudioData(arrayBuffer);
 }
 
 // Play sound with looping
 async function playSoundEffect() {
-    const buffer = await loadSound('explosion.wav');
+  const buffer = await loadSound("explosion.wav");
 
-    const source = context.createBufferSource();
-    source.buffer = buffer;
+  const source = context.createBufferSource();
+  source.buffer = buffer;
 
-    // Configure looping
-    source.loop = true;
-    source.loopStart = 0.5;   // Loop start point in seconds
-    source.loopEnd = 2.0;     // Loop end point in seconds
+  // Configure looping
+  source.loop = true;
+  source.loopStart = 0.5; // Loop start point in seconds
+  source.loopEnd = 2.0; // Loop end point in seconds
 
-    // Playback rate (1.0 = normal, 2.0 = double speed/octave up)
-    source.playbackRate.value = 1.0;
+  // Playback rate (1.0 = normal, 2.0 = double speed/octave up)
+  source.playbackRate.value = 1.0;
 
-    // Detune in cents
-    source.detune.value = 0;
+  // Detune in cents
+  source.detune.value = 0;
 
-    // Connect and play
-    const gain = context.createGain();
-    gain.gain.value = 0.7;
+  // Connect and play
+  const gain = context.createGain();
+  gain.gain.value = 0.7;
 
-    source.connect(gain);
-    gain.connect(context.destination);
+  source.connect(gain);
+  gain.connect(context.destination);
 
-    // Start immediately, stop after 3 seconds
-    source.start(0);
-    source.stop(context.currentTime + 3);
+  // Start immediately, stop after 3 seconds
+  source.start(0);
+  source.stop(context.currentTime + 3);
 
-    // Handle ended event
-    source.onended = () => {
-        console.log('Playback finished');
-    };
+  // Handle ended event
+  source.onended = () => {
+    console.log("Playback finished");
+  };
 }
 
 playSoundEffect();
@@ -210,31 +210,31 @@ oscillator.stop(now + 6);
 
 // Mix multiple sources
 function createMixer() {
-    const source1 = context.createBufferSource();
-    const source2 = context.createBufferSource();
-    const source3 = context.createBufferSource();
+  const source1 = context.createBufferSource();
+  const source2 = context.createBufferSource();
+  const source3 = context.createBufferSource();
 
-    const gain1 = context.createGain();
-    const gain2 = context.createGain();
-    const gain3 = context.createGain();
+  const gain1 = context.createGain();
+  const gain2 = context.createGain();
+  const gain3 = context.createGain();
 
-    const master = context.createGain();
+  const master = context.createGain();
 
-    // Individual channel levels
-    gain1.gain.value = 0.8;
-    gain2.gain.value = 0.6;
-    gain3.gain.value = 0.7;
+  // Individual channel levels
+  gain1.gain.value = 0.8;
+  gain2.gain.value = 0.6;
+  gain3.gain.value = 0.7;
 
-    // Master level
-    master.gain.value = 0.9;
+  // Master level
+  master.gain.value = 0.9;
 
-    // Connect mixing graph
-    source1.connect(gain1).connect(master);
-    source2.connect(gain2).connect(master);
-    source3.connect(gain3).connect(master);
-    master.connect(context.destination);
+  // Connect mixing graph
+  source1.connect(gain1).connect(master);
+  source2.connect(gain2).connect(master);
+  source3.connect(gain3).connect(master);
+  master.connect(context.destination);
 
-    return { source1, source2, source3, gain1, gain2, gain3, master };
+  return { source1, source2, source3, gain1, gain2, gain3, master };
 }
 ```
 
@@ -248,9 +248,9 @@ const source = context.createOscillator();
 const filter = context.createBiquadFilter();
 
 // Configure lowpass filter
-filter.type = 'lowpass';
-filter.frequency.value = 1000;  // Cutoff frequency in Hz
-filter.Q.value = 1;             // Resonance (0.0001 to 1000)
+filter.type = "lowpass";
+filter.frequency.value = 1000; // Cutoff frequency in Hz
+filter.Q.value = 1; // Resonance (0.0001 to 1000)
 
 source.connect(filter);
 filter.connect(context.destination);
@@ -258,27 +258,27 @@ source.start();
 
 // Different filter types
 function createEQ() {
-    const lowShelf = context.createBiquadFilter();
-    lowShelf.type = 'lowshelf';
-    lowShelf.frequency.value = 200;
-    lowShelf.gain.value = -10;  // Cut 10dB
+  const lowShelf = context.createBiquadFilter();
+  lowShelf.type = "lowshelf";
+  lowShelf.frequency.value = 200;
+  lowShelf.gain.value = -10; // Cut 10dB
 
-    const peaking = context.createBiquadFilter();
-    peaking.type = 'peaking';
-    peaking.frequency.value = 1000;
-    peaking.Q.value = 1;
-    peaking.gain.value = 6;  // Boost 6dB
+  const peaking = context.createBiquadFilter();
+  peaking.type = "peaking";
+  peaking.frequency.value = 1000;
+  peaking.Q.value = 1;
+  peaking.gain.value = 6; // Boost 6dB
 
-    const highShelf = context.createBiquadFilter();
-    highShelf.type = 'highshelf';
-    highShelf.frequency.value = 8000;
-    highShelf.gain.value = 3;  // Boost 3dB
+  const highShelf = context.createBiquadFilter();
+  highShelf.type = "highshelf";
+  highShelf.frequency.value = 8000;
+  highShelf.gain.value = 3; // Boost 3dB
 
-    // Chain filters
-    source.connect(lowShelf);
-    lowShelf.connect(peaking);
-    peaking.connect(highShelf);
-    highShelf.connect(context.destination);
+  // Chain filters
+  source.connect(lowShelf);
+  lowShelf.connect(peaking);
+  peaking.connect(highShelf);
+  highShelf.connect(context.destination);
 }
 
 // Sweep filter frequency
@@ -290,7 +290,7 @@ const frequencyHz = new Float32Array([100, 1000, 10000]);
 const magResponse = new Float32Array(3);
 const phaseResponse = new Float32Array(3);
 filter.getFrequencyResponse(frequencyHz, magResponse, phaseResponse);
-console.log('Magnitude response:', magResponse);
+console.log("Magnitude response:", magResponse);
 ```
 
 ### DelayNode - Time-based Effects
@@ -303,10 +303,10 @@ const source = context.createOscillator();
 
 // Create delay with maximum 2 seconds
 const delay = context.createDelay(2.0);
-delay.delayTime.value = 0.5;  // 500ms delay
+delay.delayTime.value = 0.5; // 500ms delay
 
 const feedback = context.createGain();
-feedback.gain.value = 0.4;  // 40% feedback
+feedback.gain.value = 0.4; // 40% feedback
 
 const wet = context.createGain();
 const dry = context.createGain();
@@ -317,47 +317,47 @@ dry.gain.value = 0.7;
 source.connect(dry).connect(context.destination);
 source.connect(delay);
 delay.connect(wet).connect(context.destination);
-delay.connect(feedback).connect(delay);  // Feedback loop
+delay.connect(feedback).connect(delay); // Feedback loop
 
 source.start();
 
 // Ping-pong delay (stereo)
 function createPingPongDelay() {
-    const splitter = context.createChannelSplitter(2);
-    const merger = context.createChannelMerger(2);
+  const splitter = context.createChannelSplitter(2);
+  const merger = context.createChannelMerger(2);
 
-    const delayL = context.createDelay();
-    const delayR = context.createDelay();
-    delayL.delayTime.value = 0.3;
-    delayR.delayTime.value = 0.3;
+  const delayL = context.createDelay();
+  const delayR = context.createDelay();
+  delayL.delayTime.value = 0.3;
+  delayR.delayTime.value = 0.3;
 
-    const feedbackL = context.createGain();
-    const feedbackR = context.createGain();
-    feedbackL.gain.value = 0.5;
-    feedbackR.gain.value = 0.5;
+  const feedbackL = context.createGain();
+  const feedbackR = context.createGain();
+  feedbackL.gain.value = 0.5;
+  feedbackR.gain.value = 0.5;
 
-    // Split, delay, cross-feedback, merge
-    source.connect(splitter);
-    splitter.connect(delayL, 0);
-    splitter.connect(delayR, 1);
+  // Split, delay, cross-feedback, merge
+  source.connect(splitter);
+  splitter.connect(delayL, 0);
+  splitter.connect(delayR, 1);
 
-    delayL.connect(feedbackL);
-    delayR.connect(feedbackR);
+  delayL.connect(feedbackL);
+  delayR.connect(feedbackR);
 
-    feedbackL.connect(delayR);  // Cross-feedback
-    feedbackL.connect(merger, 0, 0);
+  feedbackL.connect(delayR); // Cross-feedback
+  feedbackL.connect(merger, 0, 0);
 
-    feedbackR.connect(delayL);  // Cross-feedback
-    feedbackR.connect(merger, 0, 1);
+  feedbackR.connect(delayL); // Cross-feedback
+  feedbackR.connect(merger, 0, 1);
 
-    merger.connect(context.destination);
+  merger.connect(context.destination);
 }
 
 // Modulate delay time for chorus effect
 const lfo = context.createOscillator();
 const lfoGain = context.createGain();
 lfo.frequency.value = 0.5;
-lfoGain.gain.value = 0.005;  // Small modulation
+lfoGain.gain.value = 0.005; // Small modulation
 
 lfo.connect(lfoGain);
 lfoGain.connect(delay.delayTime);
@@ -373,49 +373,49 @@ const context = new AudioContext();
 
 // Load impulse response
 async function loadImpulseResponse(url) {
-    const response = await fetch(url);
-    const arrayBuffer = await response.arrayBuffer();
-    return await context.decodeAudioData(arrayBuffer);
+  const response = await fetch(url);
+  const arrayBuffer = await response.arrayBuffer();
+  return await context.decodeAudioData(arrayBuffer);
 }
 
 // Create reverb effect
 async function createReverb() {
-    const source = context.createBufferSource();
-    source.buffer = await loadSound('guitar.wav');
+  const source = context.createBufferSource();
+  source.buffer = await loadSound("guitar.wav");
 
-    const convolver = context.createConvolver();
-    convolver.buffer = await loadImpulseResponse('church-ir.wav');
-    convolver.normalize = true;  // Auto-normalize impulse response
+  const convolver = context.createConvolver();
+  convolver.buffer = await loadImpulseResponse("church-ir.wav");
+  convolver.normalize = true; // Auto-normalize impulse response
 
-    const dry = context.createGain();
-    const wet = context.createGain();
+  const dry = context.createGain();
+  const wet = context.createGain();
 
-    dry.gain.value = 0.6;   // Dry signal level
-    wet.gain.value = 0.4;   // Wet (reverb) signal level
+  dry.gain.value = 0.6; // Dry signal level
+  wet.gain.value = 0.4; // Wet (reverb) signal level
 
-    // Parallel wet/dry routing
-    source.connect(dry).connect(context.destination);
-    source.connect(convolver);
-    convolver.connect(wet).connect(context.destination);
+  // Parallel wet/dry routing
+  source.connect(dry).connect(context.destination);
+  source.connect(convolver);
+  convolver.connect(wet).connect(context.destination);
 
-    source.start();
+  source.start();
 }
 
 // Create artificial impulse response
 function createArtificialIR(duration, sampleRate, decay) {
-    const length = duration * sampleRate;
-    const buffer = context.createBuffer(2, length, sampleRate);
+  const length = duration * sampleRate;
+  const buffer = context.createBuffer(2, length, sampleRate);
 
-    for (let channel = 0; channel < 2; channel++) {
-        const data = buffer.getChannelData(channel);
-        for (let i = 0; i < length; i++) {
-            // Exponential decay with random noise
-            const envelope = Math.exp(-decay * i / sampleRate);
-            data[i] = (Math.random() * 2 - 1) * envelope;
-        }
+  for (let channel = 0; channel < 2; channel++) {
+    const data = buffer.getChannelData(channel);
+    for (let i = 0; i < length; i++) {
+      // Exponential decay with random noise
+      const envelope = Math.exp((-decay * i) / sampleRate);
+      data[i] = (Math.random() * 2 - 1) * envelope;
     }
+  }
 
-    return buffer;
+  return buffer;
 }
 
 const artificialIR = createArtificialIR(2, context.sampleRate, 3);
@@ -435,11 +435,11 @@ const source = context.createOscillator();
 const compressor = context.createDynamicsCompressor();
 
 // Configure compression parameters
-compressor.threshold.value = -24;    // dB - start compressing above this
-compressor.knee.value = 30;          // Smoothness of compression curve
-compressor.ratio.value = 12;         // Compression ratio (12:1)
-compressor.attack.value = 0.003;     // Attack time (3ms)
-compressor.release.value = 0.25;     // Release time (250ms)
+compressor.threshold.value = -24; // dB - start compressing above this
+compressor.knee.value = 30; // Smoothness of compression curve
+compressor.ratio.value = 12; // Compression ratio (12:1)
+compressor.attack.value = 0.003; // Attack time (3ms)
+compressor.release.value = 0.25; // Release time (250ms)
 
 source.connect(compressor);
 compressor.connect(context.destination);
@@ -447,52 +447,52 @@ source.start();
 
 // Monitor gain reduction
 setInterval(() => {
-    console.log('Gain reduction:', compressor.reduction, 'dB');
+  console.log("Gain reduction:", compressor.reduction, "dB");
 }, 100);
 
 // Mastering chain example
 function createMasteringChain() {
-    const input = context.createGain();
+  const input = context.createGain();
 
-    // Multi-band compression simulation (simplified)
-    const lowComp = context.createDynamicsCompressor();
-    const midComp = context.createDynamicsCompressor();
-    const highComp = context.createDynamicsCompressor();
+  // Multi-band compression simulation (simplified)
+  const lowComp = context.createDynamicsCompressor();
+  const midComp = context.createDynamicsCompressor();
+  const highComp = context.createDynamicsCompressor();
 
-    const lowFilter = context.createBiquadFilter();
-    lowFilter.type = 'lowpass';
-    lowFilter.frequency.value = 250;
+  const lowFilter = context.createBiquadFilter();
+  lowFilter.type = "lowpass";
+  lowFilter.frequency.value = 250;
 
-    const highFilter = context.createBiquadFilter();
-    highFilter.type = 'highpass';
-    highFilter.frequency.value = 4000;
+  const highFilter = context.createBiquadFilter();
+  highFilter.type = "highpass";
+  highFilter.frequency.value = 4000;
 
-    lowComp.threshold.value = -30;
-    lowComp.ratio.value = 4;
-    midComp.threshold.value = -24;
-    midComp.ratio.value = 6;
-    highComp.threshold.value = -20;
-    highComp.ratio.value = 8;
+  lowComp.threshold.value = -30;
+  lowComp.ratio.value = 4;
+  midComp.threshold.value = -24;
+  midComp.ratio.value = 6;
+  highComp.threshold.value = -20;
+  highComp.ratio.value = 8;
 
-    const limiter = context.createDynamicsCompressor();
-    limiter.threshold.value = -1;
-    limiter.ratio.value = 20;
-    limiter.attack.value = 0.001;
-    limiter.release.value = 0.1;
+  const limiter = context.createDynamicsCompressor();
+  limiter.threshold.value = -1;
+  limiter.ratio.value = 20;
+  limiter.attack.value = 0.001;
+  limiter.release.value = 0.1;
 
-    // Connect mastering chain
-    input.connect(lowFilter).connect(lowComp);
-    input.connect(midComp);
-    input.connect(highFilter).connect(highComp);
+  // Connect mastering chain
+  input.connect(lowFilter).connect(lowComp);
+  input.connect(midComp);
+  input.connect(highFilter).connect(highComp);
 
-    const mix = context.createGain();
-    lowComp.connect(mix);
-    midComp.connect(mix);
-    highComp.connect(mix);
-    mix.connect(limiter);
-    limiter.connect(context.destination);
+  const mix = context.createGain();
+  lowComp.connect(mix);
+  midComp.connect(mix);
+  highComp.connect(mix);
+  mix.connect(limiter);
+  limiter.connect(context.destination);
 
-    return input;
+  return input;
 }
 ```
 
@@ -506,8 +506,8 @@ const source = context.createOscillator();
 
 // Create analyser
 const analyser = context.createAnalyser();
-analyser.fftSize = 2048;  // Must be power of 2 (256 to 32768)
-analyser.smoothingTimeConstant = 0.8;  // 0 to 1 (0 = no smoothing)
+analyser.fftSize = 2048; // Must be power of 2 (256 to 32768)
+analyser.smoothingTimeConstant = 0.8; // 0 to 1 (0 = no smoothing)
 analyser.minDecibels = -90;
 analyser.maxDecibels = -10;
 
@@ -519,13 +519,13 @@ source.start();
 const frequencyData = new Uint8Array(analyser.frequencyBinCount);
 
 function drawFrequencyBars() {
-    analyser.getByteFrequencyData(frequencyData);
+  analyser.getByteFrequencyData(frequencyData);
 
-    // frequencyData now contains 0-255 values for each frequency bin
-    console.log('Frequency bins:', frequencyData.length);
-    console.log('First 10 bins:', frequencyData.slice(0, 10));
+  // frequencyData now contains 0-255 values for each frequency bin
+  console.log("Frequency bins:", frequencyData.length);
+  console.log("First 10 bins:", frequencyData.slice(0, 10));
 
-    requestAnimationFrame(drawFrequencyBars);
+  requestAnimationFrame(drawFrequencyBars);
 }
 drawFrequencyBars();
 
@@ -533,36 +533,36 @@ drawFrequencyBars();
 const timeDomainData = new Uint8Array(analyser.fftSize);
 
 function drawWaveform() {
-    analyser.getByteTimeDomainData(timeDomainData);
+  analyser.getByteTimeDomainData(timeDomainData);
 
-    // timeDomainData contains 0-255 values (128 = zero crossing)
-    console.log('Waveform samples:', timeDomainData.length);
+  // timeDomainData contains 0-255 values (128 = zero crossing)
+  console.log("Waveform samples:", timeDomainData.length);
 
-    requestAnimationFrame(drawWaveform);
+  requestAnimationFrame(drawWaveform);
 }
 
 // Get float data for more precision
 const floatFrequencyData = new Float32Array(analyser.frequencyBinCount);
 const floatTimeDomainData = new Float32Array(analyser.fftSize);
 
-analyser.getFloatFrequencyData(floatFrequencyData);  // dB values
+analyser.getFloatFrequencyData(floatFrequencyData); // dB values
 analyser.getFloatTimeDomainData(floatTimeDomainData); // -1 to 1
 
 // Calculate average volume
 function getAverageVolume() {
-    analyser.getByteFrequencyData(frequencyData);
-    const sum = frequencyData.reduce((acc, val) => acc + val, 0);
-    return sum / frequencyData.length;
+  analyser.getByteFrequencyData(frequencyData);
+  const sum = frequencyData.reduce((acc, val) => acc + val, 0);
+  return sum / frequencyData.length;
 }
 
 // Detect specific frequency
 function detectFrequency(targetHz) {
-    const nyquist = context.sampleRate / 2;
-    const binSize = nyquist / analyser.frequencyBinCount;
-    const binIndex = Math.floor(targetHz / binSize);
+  const nyquist = context.sampleRate / 2;
+  const binSize = nyquist / analyser.frequencyBinCount;
+  const binIndex = Math.floor(targetHz / binSize);
 
-    analyser.getByteFrequencyData(frequencyData);
-    return frequencyData[binIndex];
+  analyser.getByteFrequencyData(frequencyData);
+  return frequencyData[binIndex];
 }
 ```
 
@@ -578,18 +578,18 @@ const source = context.createOscillator();
 const panner = context.createPanner();
 
 // Configure panning model
-panner.panningModel = 'HRTF';  // 'HRTF', 'equalpower'
-panner.distanceModel = 'inverse';  // 'linear', 'inverse', 'exponential'
+panner.panningModel = "HRTF"; // 'HRTF', 'equalpower'
+panner.distanceModel = "inverse"; // 'linear', 'inverse', 'exponential'
 
 // Set distance parameters
-panner.refDistance = 1;        // Reference distance
-panner.maxDistance = 10000;    // Maximum distance
-panner.rolloffFactor = 1;      // How quickly sound attenuates
+panner.refDistance = 1; // Reference distance
+panner.maxDistance = 10000; // Maximum distance
+panner.rolloffFactor = 1; // How quickly sound attenuates
 
 // Set source position (x, y, z)
 panner.positionX.value = 0;
 panner.positionY.value = 0;
-panner.positionZ.value = -5;  // 5 meters in front
+panner.positionZ.value = -5; // 5 meters in front
 
 // Set source orientation
 panner.orientationX.value = 0;
@@ -597,9 +597,9 @@ panner.orientationY.value = 0;
 panner.orientationZ.value = -1;
 
 // Configure directional cone (for cone-based sound sources)
-panner.coneInnerAngle = 60;   // Degrees
-panner.coneOuterAngle = 120;  // Degrees
-panner.coneOuterGain = 0.3;   // Gain outside cone
+panner.coneInnerAngle = 60; // Degrees
+panner.coneOuterAngle = 120; // Degrees
+panner.coneOuterGain = 0.3; // Gain outside cone
 
 source.connect(panner);
 panner.connect(context.destination);
@@ -620,44 +620,44 @@ context.listener.upZ.value = 0;
 
 // Animate sound moving in circle
 function animateSoundPosition() {
-    const time = context.currentTime;
-    const radius = 5;
-    const speed = 0.5;
+  const time = context.currentTime;
+  const radius = 5;
+  const speed = 0.5;
 
-    panner.positionX.value = Math.cos(time * speed) * radius;
-    panner.positionZ.value = Math.sin(time * speed) * radius;
+  panner.positionX.value = Math.cos(time * speed) * radius;
+  panner.positionZ.value = Math.sin(time * speed) * radius;
 
-    requestAnimationFrame(animateSoundPosition);
+  requestAnimationFrame(animateSoundPosition);
 }
 animateSoundPosition();
 
 // Game audio example with multiple sources
 function createGameAudio(playerX, playerY, playerZ) {
-    const sources = [
-        { x: 10, y: 0, z: 5, sound: 'enemy1.wav' },
-        { x: -5, y: 0, z: 10, sound: 'enemy2.wav' },
-        { x: 0, y: 2, z: -8, sound: 'powerup.wav' }
-    ];
+  const sources = [
+    { x: 10, y: 0, z: 5, sound: "enemy1.wav" },
+    { x: -5, y: 0, z: 10, sound: "enemy2.wav" },
+    { x: 0, y: 2, z: -8, sound: "powerup.wav" },
+  ];
 
-    sources.forEach(async (src) => {
-        const buffer = await loadSound(src.sound);
-        const source = context.createBufferSource();
-        source.buffer = buffer;
+  sources.forEach(async (src) => {
+    const buffer = await loadSound(src.sound);
+    const source = context.createBufferSource();
+    source.buffer = buffer;
 
-        const panner = context.createPanner();
-        panner.positionX.value = src.x;
-        panner.positionY.value = src.y;
-        panner.positionZ.value = src.z;
+    const panner = context.createPanner();
+    panner.positionX.value = src.x;
+    panner.positionY.value = src.y;
+    panner.positionZ.value = src.z;
 
-        source.connect(panner);
-        panner.connect(context.destination);
-        source.start();
-    });
+    source.connect(panner);
+    panner.connect(context.destination);
+    source.start();
+  });
 
-    // Update listener position to player position
-    context.listener.positionX.value = playerX;
-    context.listener.positionY.value = playerY;
-    context.listener.positionZ.value = playerZ;
+  // Update listener position to player position
+  context.listener.positionX.value = playerX;
+  context.listener.positionY.value = playerY;
+  context.listener.positionZ.value = playerZ;
 }
 ```
 
@@ -671,7 +671,7 @@ const source = context.createOscillator();
 
 // Create stereo panner
 const panner = context.createStereoPanner();
-panner.pan.value = 0;  // -1 (full left) to 1 (full right), 0 = center
+panner.pan.value = 0; // -1 (full left) to 1 (full right), 0 = center
 
 source.connect(panner);
 panner.connect(context.destination);
@@ -679,27 +679,27 @@ source.start();
 
 // Automate panning
 const now = context.currentTime;
-panner.pan.setValueAtTime(-1, now);  // Start full left
-panner.pan.linearRampToValueAtTime(1, now + 2);  // Pan to right over 2s
-panner.pan.linearRampToValueAtTime(-1, now + 4);  // Pan back to left
+panner.pan.setValueAtTime(-1, now); // Start full left
+panner.pan.linearRampToValueAtTime(1, now + 2); // Pan to right over 2s
+panner.pan.linearRampToValueAtTime(-1, now + 4); // Pan back to left
 
 // Auto-panning effect with LFO
 function createAutoPan(frequency) {
-    const lfo = context.createOscillator();
-    lfo.frequency.value = frequency;
-    lfo.type = 'sine';
+  const lfo = context.createOscillator();
+  lfo.frequency.value = frequency;
+  lfo.type = "sine";
 
-    const depth = context.createGain();
-    depth.gain.value = 1;  // Full panning range
+  const depth = context.createGain();
+  depth.gain.value = 1; // Full panning range
 
-    lfo.connect(depth);
-    depth.connect(panner.pan);
-    lfo.start();
+  lfo.connect(depth);
+  depth.connect(panner.pan);
+  lfo.start();
 
-    return lfo;
+  return lfo;
 }
 
-const autoPanLFO = createAutoPan(0.5);  // 0.5 Hz auto-pan
+const autoPanLFO = createAutoPan(0.5); // 0.5 Hz auto-pan
 ```
 
 ### WaveShaperNode - Distortion and Waveshaping
@@ -715,25 +715,25 @@ const waveshaper = context.createWaveShaper();
 
 // Create distortion curve
 function makeDistortionCurve(amount) {
-    const samples = 44100;
-    const curve = new Float32Array(samples);
-    const deg = Math.PI / 180;
+  const samples = 44100;
+  const curve = new Float32Array(samples);
+  const deg = Math.PI / 180;
 
-    for (let i = 0; i < samples; i++) {
-        const x = (i * 2) / samples - 1;
-        curve[i] = (3 + amount) * x * 20 * deg / (Math.PI + amount * Math.abs(x));
-    }
+  for (let i = 0; i < samples; i++) {
+    const x = (i * 2) / samples - 1;
+    curve[i] = ((3 + amount) * x * 20 * deg) / (Math.PI + amount * Math.abs(x));
+  }
 
-    return curve;
+  return curve;
 }
 
 waveshaper.curve = makeDistortionCurve(50);
-waveshaper.oversample = '4x';  // 'none', '2x', '4x' - higher = better quality
+waveshaper.oversample = "4x"; // 'none', '2x', '4x' - higher = better quality
 
 const preGain = context.createGain();
 const postGain = context.createGain();
-preGain.gain.value = 0.5;   // Input level
-postGain.gain.value = 0.3;  // Output level (makeup gain)
+preGain.gain.value = 0.5; // Input level
+postGain.gain.value = 0.3; // Output level (makeup gain)
 
 source.connect(preGain);
 preGain.connect(waveshaper);
@@ -743,37 +743,39 @@ source.start();
 
 // Soft clipping curve
 function makeSoftClipCurve(threshold) {
-    const samples = 2048;
-    const curve = new Float32Array(samples);
+  const samples = 2048;
+  const curve = new Float32Array(samples);
 
-    for (let i = 0; i < samples; i++) {
-        const x = (i / samples) * 2 - 1;
-        if (Math.abs(x) < threshold) {
-            curve[i] = x;
-        } else {
-            curve[i] = threshold * Math.sign(x) +
-                      (x - threshold * Math.sign(x)) / (1 + Math.pow((x - threshold * Math.sign(x)) / (1 - threshold), 2));
-        }
+  for (let i = 0; i < samples; i++) {
+    const x = (i / samples) * 2 - 1;
+    if (Math.abs(x) < threshold) {
+      curve[i] = x;
+    } else {
+      curve[i] =
+        threshold * Math.sign(x) +
+        (x - threshold * Math.sign(x)) /
+          (1 + Math.pow((x - threshold * Math.sign(x)) / (1 - threshold), 2));
     }
+  }
 
-    return curve;
+  return curve;
 }
 
 // Bit crusher effect
 function makeBitCrusherCurve(bits) {
-    const samples = 2048;
-    const curve = new Float32Array(samples);
-    const levels = Math.pow(2, bits);
+  const samples = 2048;
+  const curve = new Float32Array(samples);
+  const levels = Math.pow(2, bits);
 
-    for (let i = 0; i < samples; i++) {
-        const x = (i / samples) * 2 - 1;
-        curve[i] = Math.round(x * levels) / levels;
-    }
+  for (let i = 0; i < samples; i++) {
+    const x = (i / samples) * 2 - 1;
+    curve[i] = Math.round(x * levels) / levels;
+  }
 
-    return curve;
+  return curve;
 }
 
-waveshaper.curve = makeBitCrusherCurve(4);  // 4-bit reduction
+waveshaper.curve = makeBitCrusherCurve(4); // 4-bit reduction
 ```
 
 ### ChannelSplitterNode and ChannelMergerNode - Channel Routing
@@ -791,8 +793,8 @@ oscillator2.frequency.value = 550;
 
 // Merge into stereo
 const merger = context.createChannelMerger(2);
-oscillator1.connect(merger, 0, 0);  // Left channel
-oscillator2.connect(merger, 0, 1);  // Right channel
+oscillator1.connect(merger, 0, 0); // Left channel
+oscillator2.connect(merger, 0, 1); // Right channel
 
 // Split stereo into individual channels
 const splitter = context.createChannelSplitter(2);
@@ -804,8 +806,8 @@ const rightGain = context.createGain();
 leftGain.gain.value = 0.5;
 rightGain.gain.value = 0.8;
 
-splitter.connect(leftGain, 0);   // Get left channel
-splitter.connect(rightGain, 1);  // Get right channel
+splitter.connect(leftGain, 0); // Get left channel
+splitter.connect(rightGain, 1); // Get right channel
 
 // Merge back
 const outputMerger = context.createChannelMerger(2);
@@ -818,14 +820,14 @@ oscillator2.start();
 
 // Swap left/right channels
 function createChannelSwapper() {
-    const splitter = context.createChannelSplitter(2);
-    const merger = context.createChannelMerger(2);
+  const splitter = context.createChannelSplitter(2);
+  const merger = context.createChannelMerger(2);
 
-    // Connect left to right, right to left
-    splitter.connect(merger, 0, 1);  // Left input -> Right output
-    splitter.connect(merger, 1, 0);  // Right input -> Left output
+  // Connect left to right, right to left
+  splitter.connect(merger, 0, 1); // Left input -> Right output
+  splitter.connect(merger, 1, 0); // Right input -> Left output
 
-    return { input: splitter, output: merger };
+  return { input: splitter, output: merger };
 }
 ```
 
@@ -837,8 +839,8 @@ MediaElementAudioSourceNode captures audio from HTML `<audio>` or `<video>` elem
 const context = new AudioContext();
 
 // Create audio element
-const audio = document.createElement('audio');
-audio.src = 'music.mp3';
+const audio = document.createElement("audio");
+audio.src = "music.mp3";
 audio.controls = true;
 document.body.appendChild(audio);
 
@@ -847,7 +849,7 @@ const source = context.createMediaElementSource(audio);
 
 // Add effects
 const filter = context.createBiquadFilter();
-filter.type = 'lowpass';
+filter.type = "lowpass";
 filter.frequency.value = 2000;
 
 const analyser = context.createAnalyser();
@@ -859,34 +861,34 @@ filter.connect(analyser);
 analyser.connect(context.destination);
 
 // Control with JavaScript
-document.getElementById('play').addEventListener('click', () => {
-    context.resume().then(() => {
-        audio.play();
-    });
+document.getElementById("play").addEventListener("click", () => {
+  context.resume().then(() => {
+    audio.play();
+  });
 });
 
 // Visualize
-const canvas = document.getElementById('visualizer');
-const canvasCtx = canvas.getContext('2d');
+const canvas = document.getElementById("visualizer");
+const canvasCtx = canvas.getContext("2d");
 const bufferLength = analyser.frequencyBinCount;
 const dataArray = new Uint8Array(bufferLength);
 
 function draw() {
-    requestAnimationFrame(draw);
-    analyser.getByteFrequencyData(dataArray);
+  requestAnimationFrame(draw);
+  analyser.getByteFrequencyData(dataArray);
 
-    canvasCtx.fillStyle = 'rgb(0, 0, 0)';
-    canvasCtx.fillRect(0, 0, canvas.width, canvas.height);
+  canvasCtx.fillStyle = "rgb(0, 0, 0)";
+  canvasCtx.fillRect(0, 0, canvas.width, canvas.height);
 
-    const barWidth = (canvas.width / bufferLength) * 2.5;
-    let x = 0;
+  const barWidth = (canvas.width / bufferLength) * 2.5;
+  let x = 0;
 
-    for (let i = 0; i < bufferLength; i++) {
-        const barHeight = dataArray[i] / 2;
-        canvasCtx.fillStyle = `rgb(${barHeight + 100}, 50, 50)`;
-        canvasCtx.fillRect(x, canvas.height - barHeight, barWidth, barHeight);
-        x += barWidth + 1;
-    }
+  for (let i = 0; i < bufferLength; i++) {
+    const barHeight = dataArray[i] / 2;
+    canvasCtx.fillStyle = `rgb(${barHeight + 100}, 50, 50)`;
+    canvasCtx.fillRect(x, canvas.height - barHeight, barWidth, barHeight);
+    x += barWidth + 1;
+  }
 }
 draw();
 ```
@@ -900,53 +902,52 @@ const context = new AudioContext();
 
 // Request microphone access
 async function setupMicrophoneInput() {
-    try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-            audio: {
-                echoCancellation: true,
-                noiseSuppression: true,
-                autoGainControl: false
-            }
-        });
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: false,
+      },
+    });
 
-        // Create source from stream
-        const source = context.createMediaStreamSource(stream);
+    // Create source from stream
+    const source = context.createMediaStreamSource(stream);
 
-        // Add real-time effects
-        const filter = context.createBiquadFilter();
-        filter.type = 'highpass';
-        filter.frequency.value = 100;  // Remove low rumble
+    // Add real-time effects
+    const filter = context.createBiquadFilter();
+    filter.type = "highpass";
+    filter.frequency.value = 100; // Remove low rumble
 
-        const compressor = context.createDynamicsCompressor();
-        compressor.threshold.value = -30;
-        compressor.ratio.value = 4;
+    const compressor = context.createDynamicsCompressor();
+    compressor.threshold.value = -30;
+    compressor.ratio.value = 4;
 
-        const analyser = context.createAnalyser();
-        const gain = context.createGain();
-        gain.gain.value = 1.5;  // Boost input
+    const analyser = context.createAnalyser();
+    const gain = context.createGain();
+    gain.gain.value = 1.5; // Boost input
 
-        // Connect processing chain
-        source.connect(filter);
-        filter.connect(compressor);
-        compressor.connect(gain);
-        gain.connect(analyser);
-        analyser.connect(context.destination);
+    // Connect processing chain
+    source.connect(filter);
+    filter.connect(compressor);
+    compressor.connect(gain);
+    gain.connect(analyser);
+    analyser.connect(context.destination);
 
-        // Monitor input level
-        const dataArray = new Uint8Array(analyser.frequencyBinCount);
-        function monitorLevel() {
-            analyser.getByteFrequencyData(dataArray);
-            const average = dataArray.reduce((a, b) => a + b) / dataArray.length;
-            console.log('Input level:', average);
-            requestAnimationFrame(monitorLevel);
-        }
-        monitorLevel();
-
-        return stream;
-
-    } catch (err) {
-        console.error('Microphone access denied:', err);
+    // Monitor input level
+    const dataArray = new Uint8Array(analyser.frequencyBinCount);
+    function monitorLevel() {
+      analyser.getByteFrequencyData(dataArray);
+      const average = dataArray.reduce((a, b) => a + b) / dataArray.length;
+      console.log("Input level:", average);
+      requestAnimationFrame(monitorLevel);
     }
+    monitorLevel();
+
+    return stream;
+  } catch (err) {
+    console.error("Microphone access denied:", err);
+  }
 }
 
 setupMicrophoneInput();
@@ -977,8 +978,8 @@ const outputStream = streamDestination.stream;
 
 // Send to WebRTC peer
 const peerConnection = new RTCPeerConnection();
-outputStream.getTracks().forEach(track => {
-    peerConnection.addTrack(track, outputStream);
+outputStream.getTracks().forEach((track) => {
+  peerConnection.addTrack(track, outputStream);
 });
 
 // Or record the audio
@@ -986,16 +987,16 @@ const mediaRecorder = new MediaRecorder(outputStream);
 const chunks = [];
 
 mediaRecorder.ondataavailable = (e) => {
-    chunks.push(e.data);
+  chunks.push(e.data);
 };
 
 mediaRecorder.onstop = () => {
-    const blob = new Blob(chunks, { type: 'audio/ogg; codecs=opus' });
-    const url = URL.createObjectURL(blob);
-    const audio = document.createElement('audio');
-    audio.src = url;
-    audio.controls = true;
-    document.body.appendChild(audio);
+  const blob = new Blob(chunks, { type: "audio/ogg; codecs=opus" });
+  const url = URL.createObjectURL(blob);
+  const audio = document.createElement("audio");
+  audio.src = url;
+  audio.controls = true;
+  document.body.appendChild(audio);
 };
 
 oscillator.start();
@@ -1003,8 +1004,8 @@ mediaRecorder.start();
 
 // Stop after 5 seconds
 setTimeout(() => {
-    oscillator.stop();
-    mediaRecorder.stop();
+  oscillator.stop();
+  mediaRecorder.stop();
 }, 5000);
 ```
 
@@ -1048,33 +1049,33 @@ oscillator.stop(now + 10);
 
 // Value curve for complex envelopes
 function createADSREnvelope(param, attack, decay, sustain, release, startTime) {
-    const attackEnd = startTime + attack;
-    const decayEnd = attackEnd + decay;
+  const attackEnd = startTime + attack;
+  const decayEnd = attackEnd + decay;
 
-    param.setValueAtTime(0, startTime);
-    param.linearRampToValueAtTime(1, attackEnd);           // Attack
-    param.exponentialRampToValueAtTime(sustain, decayEnd); // Decay
-    // Sustain (hold at sustain level)
-    // Release triggered separately when note ends
+  param.setValueAtTime(0, startTime);
+  param.linearRampToValueAtTime(1, attackEnd); // Attack
+  param.exponentialRampToValueAtTime(sustain, decayEnd); // Decay
+  // Sustain (hold at sustain level)
+  // Release triggered separately when note ends
 }
 
 // Complex automation curve
 function createVibratoEnvelope(startTime, duration) {
-    const curve = new Float32Array(128);
-    for (let i = 0; i < 128; i++) {
-        curve[i] = Math.sin((i / 128) * Math.PI * 2 * 5); // 5 cycles
-    }
-    oscillator.frequency.setValueCurveAtTime(curve, startTime, duration);
+  const curve = new Float32Array(128);
+  for (let i = 0; i < 128; i++) {
+    curve[i] = Math.sin((i / 128) * Math.PI * 2 * 5); // 5 cycles
+  }
+  oscillator.frequency.setValueCurveAtTime(curve, startTime, duration);
 }
 
 // Connect AudioNode to AudioParam for modulation
 const lfo = context.createOscillator();
 const lfoGain = context.createGain();
 lfo.frequency.value = 5;
-lfoGain.gain.value = 50;  // 50Hz modulation depth
+lfoGain.gain.value = 50; // 50Hz modulation depth
 
 lfo.connect(lfoGain);
-lfoGain.connect(oscillator.frequency);  // Modulate oscillator frequency
+lfoGain.connect(oscillator.frequency); // Modulate oscillator frequency
 lfo.start();
 ```
 
@@ -1087,26 +1088,26 @@ AudioWorklet enables custom audio processing with JavaScript running on the audi
 const context = new AudioContext();
 
 // Load processor module
-await context.audioWorklet.addModule('processors.js');
+await context.audioWorklet.addModule("processors.js");
 
 // Create worklet node
-const whiteNoiseNode = new AudioWorkletNode(context, 'white-noise-processor');
+const whiteNoiseNode = new AudioWorkletNode(context, "white-noise-processor");
 whiteNoiseNode.connect(context.destination);
 
 // Pass parameters
-const gainNode = new AudioWorkletNode(context, 'gain-processor', {
-    parameterData: { gain: 0.5 }
+const gainNode = new AudioWorkletNode(context, "gain-processor", {
+  parameterData: { gain: 0.5 },
 });
 
 // Access parameters
-gainNode.parameters.get('gain').value = 0.8;
+gainNode.parameters.get("gain").value = 0.8;
 
 // Communicate with processor via MessagePort
 whiteNoiseNode.port.onmessage = (event) => {
-    console.log('Message from processor:', event.data);
+  console.log("Message from processor:", event.data);
 };
 
-whiteNoiseNode.port.postMessage({ command: 'setFrequency', value: 440 });
+whiteNoiseNode.port.postMessage({ command: "setFrequency", value: 440 });
 
 // ===================================
 // processors.js - AudioWorklet module
@@ -1114,93 +1115,95 @@ whiteNoiseNode.port.postMessage({ command: 'setFrequency', value: 440 });
 
 // White noise generator
 class WhiteNoiseProcessor extends AudioWorkletProcessor {
-    process(inputs, outputs, parameters) {
-        const output = outputs[0];
+  process(inputs, outputs, parameters) {
+    const output = outputs[0];
 
-        for (let channel = 0; channel < output.length; channel++) {
-            const outputChannel = output[channel];
-            for (let i = 0; i < outputChannel.length; i++) {
-                outputChannel[i] = Math.random() * 2 - 1;
-            }
-        }
-
-        return true;  // Keep processor alive
+    for (let channel = 0; channel < output.length; channel++) {
+      const outputChannel = output[channel];
+      for (let i = 0; i < outputChannel.length; i++) {
+        outputChannel[i] = Math.random() * 2 - 1;
+      }
     }
+
+    return true; // Keep processor alive
+  }
 }
 
-registerProcessor('white-noise-processor', WhiteNoiseProcessor);
+registerProcessor("white-noise-processor", WhiteNoiseProcessor);
 
 // Parameterized gain processor
 class GainProcessor extends AudioWorkletProcessor {
-    static get parameterDescriptors() {
-        return [{
-            name: 'gain',
-            defaultValue: 1,
-            minValue: 0,
-            maxValue: 1
-        }];
-    }
+  static get parameterDescriptors() {
+    return [
+      {
+        name: "gain",
+        defaultValue: 1,
+        minValue: 0,
+        maxValue: 1,
+      },
+    ];
+  }
 
-    process(inputs, outputs, parameters) {
-        const input = inputs[0];
-        const output = outputs[0];
-        const gain = parameters.gain;
+  process(inputs, outputs, parameters) {
+    const input = inputs[0];
+    const output = outputs[0];
+    const gain = parameters.gain;
 
-        for (let channel = 0; channel < input.length; channel++) {
-            const inputChannel = input[channel];
-            const outputChannel = output[channel];
+    for (let channel = 0; channel < input.length; channel++) {
+      const inputChannel = input[channel];
+      const outputChannel = output[channel];
 
-            // Handle a-rate (per-sample) automation
-            if (gain.length > 1) {
-                for (let i = 0; i < inputChannel.length; i++) {
-                    outputChannel[i] = inputChannel[i] * gain[i];
-                }
-            } else {
-                // k-rate (per-block) parameter
-                const gainValue = gain[0];
-                for (let i = 0; i < inputChannel.length; i++) {
-                    outputChannel[i] = inputChannel[i] * gainValue;
-                }
-            }
+      // Handle a-rate (per-sample) automation
+      if (gain.length > 1) {
+        for (let i = 0; i < inputChannel.length; i++) {
+          outputChannel[i] = inputChannel[i] * gain[i];
         }
-
-        return true;
+      } else {
+        // k-rate (per-block) parameter
+        const gainValue = gain[0];
+        for (let i = 0; i < inputChannel.length; i++) {
+          outputChannel[i] = inputChannel[i] * gainValue;
+        }
+      }
     }
+
+    return true;
+  }
 }
 
-registerProcessor('gain-processor', GainProcessor);
+registerProcessor("gain-processor", GainProcessor);
 
 // Processor with message handling
 class BitCrusherProcessor extends AudioWorkletProcessor {
-    constructor() {
-        super();
-        this.bits = 8;
-        this.port.onmessage = (event) => {
-            if (event.data.command === 'setBits') {
-                this.bits = event.data.value;
-            }
-        };
+  constructor() {
+    super();
+    this.bits = 8;
+    this.port.onmessage = (event) => {
+      if (event.data.command === "setBits") {
+        this.bits = event.data.value;
+      }
+    };
+  }
+
+  process(inputs, outputs, parameters) {
+    const input = inputs[0];
+    const output = outputs[0];
+    const levels = Math.pow(2, this.bits);
+
+    for (let channel = 0; channel < input.length; channel++) {
+      const inputChannel = input[channel];
+      const outputChannel = output[channel];
+
+      for (let i = 0; i < inputChannel.length; i++) {
+        outputChannel[i] = Math.round(inputChannel[i] * levels) / levels;
+      }
     }
 
-    process(inputs, outputs, parameters) {
-        const input = inputs[0];
-        const output = outputs[0];
-        const levels = Math.pow(2, this.bits);
-
-        for (let channel = 0; channel < input.length; channel++) {
-            const inputChannel = input[channel];
-            const outputChannel = output[channel];
-
-            for (let i = 0; i < inputChannel.length; i++) {
-                outputChannel[i] = Math.round(inputChannel[i] * levels) / levels;
-            }
-        }
-
-        return true;
-    }
+    return true;
+  }
 }
 
-registerProcessor('bit-crusher-processor', BitCrusherProcessor);
+registerProcessor("bit-crusher-processor", BitCrusherProcessor);
 ```
 
 ### AudioBuffer - In-memory Audio Data
@@ -1212,24 +1215,24 @@ const context = new AudioContext();
 
 // Create empty buffer
 const buffer = context.createBuffer(
-    2,                      // numberOfChannels
-    context.sampleRate * 2, // length (2 seconds)
-    context.sampleRate      // sampleRate
+  2, // numberOfChannels
+  context.sampleRate * 2, // length (2 seconds)
+  context.sampleRate, // sampleRate
 );
 
-console.log('Duration:', buffer.duration, 'seconds');
-console.log('Sample rate:', buffer.sampleRate, 'Hz');
-console.log('Channels:', buffer.numberOfChannels);
-console.log('Length:', buffer.length, 'sample-frames');
+console.log("Duration:", buffer.duration, "seconds");
+console.log("Sample rate:", buffer.sampleRate, "Hz");
+console.log("Channels:", buffer.numberOfChannels);
+console.log("Length:", buffer.length, "sample-frames");
 
 // Fill buffer with data
 for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
-    const channelData = buffer.getChannelData(channel);
+  const channelData = buffer.getChannelData(channel);
 
-    for (let i = 0; i < buffer.length; i++) {
-        // Generate 440Hz sine wave
-        channelData[i] = Math.sin(2 * Math.PI * 440 * i / context.sampleRate);
-    }
+  for (let i = 0; i < buffer.length; i++) {
+    // Generate 440Hz sine wave
+    channelData[i] = Math.sin((2 * Math.PI * 440 * i) / context.sampleRate);
+  }
 }
 
 // Play buffer
@@ -1245,39 +1248,35 @@ const destBuffer = context.createBuffer(1, 44100, 44100);
 const sourceData = new Float32Array(1024);
 // Fill sourceData...
 
-destBuffer.copyToChannel(sourceData, 0, 0);  // Copy to channel 0 at offset 0
+destBuffer.copyToChannel(sourceData, 0, 0); // Copy to channel 0 at offset 0
 
 const copiedData = new Float32Array(1024);
-sourceBuffer.copyFromChannel(copiedData, 0, 512);  // Copy from offset 512
+sourceBuffer.copyFromChannel(copiedData, 0, 512); // Copy from offset 512
 
 // Load audio file into buffer
 async function loadAudioFile(url) {
-    const response = await fetch(url);
-    const arrayBuffer = await response.arrayBuffer();
-    const audioBuffer = await context.decodeAudioData(arrayBuffer);
+  const response = await fetch(url);
+  const arrayBuffer = await response.arrayBuffer();
+  const audioBuffer = await context.decodeAudioData(arrayBuffer);
 
-    console.log('Loaded:', audioBuffer.duration, 'seconds');
-    return audioBuffer;
+  console.log("Loaded:", audioBuffer.duration, "seconds");
+  return audioBuffer;
 }
 
 // Reverse audio buffer
 function reverseBuffer(buffer) {
-    const reversed = context.createBuffer(
-        buffer.numberOfChannels,
-        buffer.length,
-        buffer.sampleRate
-    );
+  const reversed = context.createBuffer(buffer.numberOfChannels, buffer.length, buffer.sampleRate);
 
-    for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
-        const sourceData = buffer.getChannelData(channel);
-        const reversedData = reversed.getChannelData(channel);
+  for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
+    const sourceData = buffer.getChannelData(channel);
+    const reversedData = reversed.getChannelData(channel);
 
-        for (let i = 0; i < buffer.length; i++) {
-            reversedData[i] = sourceData[buffer.length - 1 - i];
-        }
+    for (let i = 0; i < buffer.length; i++) {
+      reversedData[i] = sourceData[buffer.length - 1 - i];
     }
+  }
 
-    return reversed;
+  return reversed;
 }
 ```
 
@@ -1291,7 +1290,7 @@ const source = context.createOscillator();
 
 // Create IIR filter with feedforward and feedback coefficients
 // Transfer function: H(z) = (b0 + b1*z^-1 + ...) / (a0 + a1*z^-1 + ...)
-const feedforward = [0.00020298, 0.0004059599, 0.00020298];  // b coefficients
+const feedforward = [0.00020298, 0.0004059599, 0.00020298]; // b coefficients
 const feedback = [1.0126964558, -1.9991880801, 0.9873035442]; // a coefficients
 
 const iirFilter = context.createIIRFilter(feedforward, feedback);
@@ -1303,7 +1302,7 @@ source.start();
 // Get frequency response
 const frequencyHz = new Float32Array(100);
 for (let i = 0; i < 100; i++) {
-    frequencyHz[i] = 20 * Math.pow(10, (i / 100) * Math.log10(20000 / 20));
+  frequencyHz[i] = 20 * Math.pow(10, (i / 100) * Math.log10(20000 / 20));
 }
 
 const magResponse = new Float32Array(100);
@@ -1311,28 +1310,20 @@ const phaseResponse = new Float32Array(100);
 
 iirFilter.getFrequencyResponse(frequencyHz, magResponse, phaseResponse);
 
-console.log('Magnitude response:', magResponse);
-console.log('Phase response:', phaseResponse);
+console.log("Magnitude response:", magResponse);
+console.log("Phase response:", phaseResponse);
 
 // Design custom butterworth lowpass filter
 function designButterworthLowpass(cutoff, sampleRate) {
-    const wc = 2 * Math.PI * cutoff / sampleRate;
-    const c = 1 / Math.tan(wc / 2);
-    const a0 = c * c + Math.sqrt(2) * c + 1;
+  const wc = (2 * Math.PI * cutoff) / sampleRate;
+  const c = 1 / Math.tan(wc / 2);
+  const a0 = c * c + Math.sqrt(2) * c + 1;
 
-    const feedforward = [
-        1 / a0,
-        2 / a0,
-        1 / a0
-    ];
+  const feedforward = [1 / a0, 2 / a0, 1 / a0];
 
-    const feedback = [
-        1,
-        2 * (1 - c * c) / a0,
-        (c * c - Math.sqrt(2) * c + 1) / a0
-    ];
+  const feedback = [1, (2 * (1 - c * c)) / a0, (c * c - Math.sqrt(2) * c + 1) / a0];
 
-    return context.createIIRFilter(feedforward, feedback);
+  return context.createIIRFilter(feedforward, feedback);
 }
 
 const customFilter = designButterworthLowpass(1000, context.sampleRate);

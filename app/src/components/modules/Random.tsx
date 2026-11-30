@@ -1,4 +1,6 @@
-import React, { useEffect, useRef, useState, useMemo } from "react";
+import React, { useEffect, useRef, useMemo } from "react";
+import type { AudioModuleRegistryItem } from "../../audio/types";
+import { RANDOM_ID, RANDOM_LEVEL, RANDOM_OUTPUT, RANDOM_RATE } from "../../audio/patchLoad";
 import { useAudioContext } from "../../context/AudioContext";
 import { useAudioModule } from "../../audio/useAudioModule";
 import { logarithmicSlider } from "../../midi/parameter";
@@ -9,85 +11,56 @@ import { Slider } from "../ui/slider";
 import { Label } from "../ui/label";
 
 interface RandomProps {
-  id: string;
   name: string;
-}
-
-interface RandomState {
-  rate?: number;
-  level?: number;
 }
 
 const rateScale = logarithmicSlider({ min: 0.1, max: 20 });
 const levelScale = logarithmicSlider({ min: 0.001, max: 1000, zero: true });
 
-export const Random: React.FC<RandomProps> = ({ id, name }) => {
-  const { audioCtx, isWorkletLoaded } = useAudioContext();
-  const defaultValues =
-    (DEFAULT_PATCH.modules[id as keyof typeof DEFAULT_PATCH.modules] as unknown as RandomState) ||
-    {};
+export const Random: React.FC<RandomProps> = ({ name }) => {
+  const { audioCtx, randomWorklet } = useAudioContext();
+  const { rate: defaultRate, level: defaultLevel } = DEFAULT_PATCH.modules[RANDOM_ID];
 
   const {
     value: rate,
     setFromPatch: setRateFromPatch,
     slider: rateSlider,
   } = useContinuousParameter(
-    { moduleId: id, moduleName: name, parameterId: "rate", label: "Rate", scale: rateScale },
-    defaultValues.rate ?? 1,
+    {
+      moduleId: RANDOM_ID,
+      moduleName: name,
+      parameterId: RANDOM_RATE,
+      label: "Rate",
+      scale: rateScale,
+    },
+    typeof defaultRate === "number" ? defaultRate : 1,
   );
   const {
     value: level,
     setFromPatch: setLevelFromPatch,
     slider: levelSlider,
   } = useContinuousParameter(
-    { moduleId: id, moduleName: name, parameterId: "level", label: "Level", scale: levelScale },
-    defaultValues.level ?? 0.5,
+    {
+      moduleId: RANDOM_ID,
+      moduleName: name,
+      parameterId: RANDOM_LEVEL,
+      label: "Level",
+      scale: levelScale,
+    },
+    typeof defaultLevel === "number" ? defaultLevel : 0.5,
   );
 
-  const [nodes, setNodes] = useState<{ worklet: AudioWorkletNode; gain: GainNode } | null>(null);
-  const nodesRef = useRef<{ worklet: AudioWorkletNode; gain: GainNode } | null>(null);
+  useEffect(() => {
+    if (randomWorklet.kind === "ready" && audioCtx) {
+      randomWorklet.rate.setTargetAtTime(rate, audioCtx.currentTime, 0.01);
+    }
+  }, [rate, audioCtx, randomWorklet]);
 
   useEffect(() => {
-    if (!audioCtx || !isWorkletLoaded) return;
-
-    try {
-      const worklet = new AudioWorkletNode(audioCtx, "random-processor");
-      const gainNode = audioCtx.createGain();
-
-      // Parameters
-      const rateParam = worklet.parameters.get("rate");
-      if (rateParam) rateParam.value = rate;
-      gainNode.gain.value = level;
-
-      worklet.connect(gainNode);
-
-      nodesRef.current = { worklet, gain: gainNode };
-      setNodes({ worklet, gain: gainNode });
-
-      return () => {
-        worklet.disconnect();
-        gainNode.disconnect();
-      };
-    } catch (err) {
-      console.error("Failed to create Random worklet node", err);
+    if (randomWorklet.kind === "ready" && audioCtx) {
+      randomWorklet.output.gain.setTargetAtTime(level, audioCtx.currentTime, 0.01);
     }
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [audioCtx, isWorkletLoaded]);
-
-  useEffect(() => {
-    if (nodes && audioCtx) {
-      const rateParam = nodes.worklet.parameters.get("rate");
-      if (rateParam) {
-        rateParam.setTargetAtTime(rate, audioCtx.currentTime, 0.01);
-      }
-    }
-  }, [rate, audioCtx, nodes]);
-
-  useEffect(() => {
-    if (nodes && audioCtx) {
-      nodes.gain.gain.setTargetAtTime(level, audioCtx.currentTime, 0.01);
-    }
-  }, [level, audioCtx, nodes]);
+  }, [level, audioCtx, randomWorklet]);
 
   // Refs for state access in moduleDef
   const rateRef = useRef(rate);
@@ -100,34 +73,28 @@ export const Random: React.FC<RandomProps> = ({ id, name }) => {
     levelRef.current = level;
   }, [level]);
 
+  // Controls are usable even when the processor has not registered its audio ports.
   const moduleDef = useMemo(
-    () =>
-      nodes
-        ? {
-            type: "Random" as const,
-            inputs: {
-              rate: nodes.worklet.parameters.get("rate") as AudioParam, // Allows modulating rate
-            },
-            outputs: {
-              output: nodes.gain,
-            },
-            params: {
-              rate: nodes.worklet.parameters.get("rate") as AudioParam,
-              level: nodes.gain.gain,
-            },
-            getState: () => ({ rate: rateRef.current, level: levelRef.current }),
-            setState: (state: Record<string, unknown>) => {
-              if (typeof state.rate === "number" && Number.isFinite(state.rate))
-                setRateFromPatch(state.rate);
-              if (typeof state.level === "number" && Number.isFinite(state.level))
-                setLevelFromPatch(state.level);
-            },
-          }
-        : null,
-    [nodes, setRateFromPatch, setLevelFromPatch],
+    (): Omit<AudioModuleRegistryItem, "id"> => ({
+      type: "Random",
+      inputs: randomWorklet.kind === "ready" ? { [RANDOM_RATE]: randomWorklet.rate } : {},
+      outputs: randomWorklet.kind === "ready" ? { [RANDOM_OUTPUT]: randomWorklet.output } : {},
+      params:
+        randomWorklet.kind === "ready"
+          ? { [RANDOM_RATE]: randomWorklet.rate, [RANDOM_LEVEL]: randomWorklet.output.gain }
+          : {},
+      getState: () => ({ rate: rateRef.current, level: levelRef.current }),
+      setState: (state) => {
+        if (typeof state.rate === "number" && Number.isFinite(state.rate))
+          setRateFromPatch(state.rate);
+        if (typeof state.level === "number" && Number.isFinite(state.level))
+          setLevelFromPatch(state.level);
+      },
+    }),
+    [randomWorklet, setRateFromPatch, setLevelFromPatch],
   );
 
-  useAudioModule(id, moduleDef);
+  useAudioModule(RANDOM_ID, moduleDef);
 
   return (
     <Card className="grow">
@@ -138,7 +105,12 @@ export const Random: React.FC<RandomProps> = ({ id, name }) => {
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        {!isWorkletLoaded && <div className="text-red-500 text-xs">Processor loading...</div>}
+        {randomWorklet.kind === "loading" && (
+          <div className="text-zinc-400 text-xs">Processor loading…</div>
+        )}
+        {randomWorklet.kind === "failed" && (
+          <div className="text-red-400 text-xs">Random audio is unavailable. Reload to retry.</div>
+        )}
 
         <div className="space-y-2">
           <div className="flex justify-between text-xs text-zinc-400">

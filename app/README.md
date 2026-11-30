@@ -9,11 +9,17 @@ vp run dev
 
 Open the local URL printed by the dev server. Press `Ctrl+C` to stop it.
 
+## Sequencer
+
+Choose **Load → Melody + Drone**, press **Play** on the Sequencer to hear the melody, then press **Stop** to hear the drone continue. Select a numbered step to edit its note or turn it into a rest. In the Patch Bay, connect **Sequencer → Pitch** to an oscillator’s **Sequence Pitch** and **Sequencer → Gate** to its **Gate**. Either cable can be used on its own or sent to several oscillators. Leave the drone’s Gate unpatched so it plays continuously.
+
 ## MIDI Learn
 
 On a secure page in a browser that supports Web MIDI, select **MIDI** in the header and choose a connected input. The button is hidden in narrow layouts. Select **Learn**, choose a synth parameter, then move a knob or fader that sends an absolute MIDI CC. MIDI permission does not start audio.
 
 Assignments are stored in this browser for each input and are shared across presets. Learn the parameter again to rebind it, or use **Remove** next to the assignment. After a preset load or a direct slider edit, move the hardware control to meet or cross the on-screen position before it takes over. If a controller disconnects, select it again to resume using its assignments.
+
+To control the sequencer, choose **Sequencer Play** as the Learn target, then press the desired MIDI CC button. Repeat for **Sequencer Stop** with a different CC number (or channel). Values 64–127 activate these commands; releases do nothing. Select **Play** on screen first if the browser needs a gesture to enable audio.
 
 ## Before committing
 

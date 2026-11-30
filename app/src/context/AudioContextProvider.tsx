@@ -5,31 +5,70 @@ import type {
   AudioModuleRegistryItem,
   Connection,
   Patch,
+  RandomWorklet,
   SerializedConnection,
 } from "../audio/types";
 import { createPatchConnections } from "../audio/patching";
 import { DEFAULT_PATCH } from "../audio/defaultPatch";
+import { parsePatch } from "../audio/parsePatch";
+import {
+  getModule,
+  preparePatchLoad,
+  RANDOM_ID,
+  RANDOM_OUTPUT,
+  RANDOM_RATE,
+} from "../audio/patchLoad";
+import { createSequencerAudio } from "../audio/sequencerAudio";
+import { SEQUENCER_ID } from "../audio/sequencerPattern";
 import { AudioContextReact } from "./AudioContext";
 
 interface AudioContextProviderProps {
   children: ReactNode;
 }
 
+type PatchLoad =
+  | { kind: "idle" }
+  | { kind: "reading" }
+  | { kind: "waiting"; patch: Patch }
+  | { kind: "failed"; message: string };
+
+function describePatchLoad(load: PatchLoad) {
+  switch (load.kind) {
+    case "idle":
+      return null;
+    case "reading":
+      return "Reading patch file…";
+    case "waiting":
+      return `Waiting to load “${load.patch.name}” while audio modules initialize…`;
+    case "failed":
+      return load.message;
+  }
+}
+
 export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ children }) => {
   const [audioGraph, setAudioGraph] = useState<{
     audioCtx: AudioContext;
     analyserNode: AnalyserNode;
+    sequencerAudio: ReturnType<typeof createSequencerAudio>;
   } | null>(null);
   const audioCtx = audioGraph?.audioCtx ?? null;
   const analyserNode = audioGraph?.analyserNode ?? null;
-  const [isWorkletLoaded, setIsWorkletLoaded] = useState(false);
+  const sequencer = audioGraph?.sequencerAudio.transport ?? null;
+  const [randomWorklet, setRandomWorklet] = useState<RandomWorklet>({ kind: "loading" });
   const [modules, setModules] = useState<Record<string, AudioModuleRegistryItem>>({});
   const modulesRef = useRef(modules);
-  // Own live cables separately from the connection snapshot rendered by React.
+  // Modules initialize their own defaults, and the default patch has no cables.
+  // Start empty without replaying a patch after the user can edit the live graph.
   const [patchConnections] = useState(createPatchConnections);
   const [connections, setConnections] = useState<Connection[]>([]);
-  const pendingPatchRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const hasInitializedRef = useRef(false);
+  const [patchLoad, setPatchLoad] = useState<PatchLoad>({ kind: "idle" });
+  const latestLoad = useRef<PatchLoad | null>(null);
+  const cableRestoreTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  const publishPatchLoad = useCallback((load: PatchLoad) => {
+    latestLoad.current = load;
+    setPatchLoad(load);
+  }, []);
 
   useEffect(() => {
     const ctx = new (
@@ -39,25 +78,67 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 2048;
     analyser.connect(ctx.destination);
+    const sequencerAudio = createSequencerAudio(ctx);
 
     // oxlint-disable-next-line react/set-state-in-effect -- Publish the external audio graph created on mount without waiting for the worklet.
-    setAudioGraph({ audioCtx: ctx, analyserNode: analyser });
+    setAudioGraph({ audioCtx: ctx, analyserNode: analyser, sequencerAudio });
 
     let disposed = false;
+    let worklet: AudioWorkletNode | undefined;
+    let output: GainNode | undefined;
+    const workletEvents = new AbortController();
+    const disposeWorklet = () => {
+      workletEvents.abort();
+      if (worklet) {
+        worklet.port.onmessage = null;
+        worklet.port.close();
+        worklet.disconnect();
+        worklet = undefined;
+      }
+      output?.disconnect();
+      output = undefined;
+    };
+    const reportWorkletFailure = (error: unknown) => {
+      if (disposed) return;
+      disposeWorklet();
+      console.error("Random audio worklet failed:", error);
+      setRandomWorklet({ kind: "failed" });
+    };
     const loadWorklet = async () => {
       try {
         await ctx.audioWorklet.addModule("/processors/random-processor.js");
-        if (!disposed) setIsWorkletLoaded(true);
+        if (disposed) return;
+        const node = new AudioWorkletNode(ctx, "random-processor");
+        worklet = node;
+        node.addEventListener("processorerror", reportWorkletFailure, {
+          signal: workletEvents.signal,
+        });
+        const rate = node.parameters.get(RANDOM_RATE);
+        if (!rate) throw new Error("Random worklet is missing its rate parameter");
+        const gain = ctx.createGain();
+        output = gain;
+        gain.gain.value = 0;
+        node.connect(gain);
+        // The node constructor returns before the processor constructor finishes.
+        node.port.onmessage = ({ data }: MessageEvent<unknown>) => {
+          if (data !== "ready") return;
+          node.port.onmessage = null;
+          setRandomWorklet({ kind: "ready", output: gain, rate });
+        };
       } catch (error) {
-        if (!disposed) console.error("Failed to load AudioWorklet:", error);
+        reportWorkletFailure(error);
       }
     };
     void loadWorklet();
 
     return () => {
       disposed = true;
-      clearTimeout(pendingPatchRef.current);
+      latestLoad.current = null;
+      clearTimeout(cableRestoreTimer.current);
+      cableRestoreTimer.current = undefined;
       patchConnections.clear();
+      disposeWorklet();
+      sequencerAudio.dispose();
       void ctx.close().catch((error) => console.error("Failed to close AudioContext:", error));
     };
   }, [patchConnections]);
@@ -86,10 +167,16 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
     [patchConnections],
   );
 
+  useEffect(() => {
+    if (!audioGraph) return;
+    registerModule(SEQUENCER_ID, audioGraph.sequencerAudio.module);
+    return () => unregisterModule(SEQUENCER_ID);
+  }, [audioGraph, registerModule, unregisterModule]);
+
   const connectCable = useCallback(
     ({ sourceId, sourceNode, destId, destInput }: SerializedConnection) => {
-      const sourceModule = modulesRef.current[sourceId];
-      const destModule = modulesRef.current[destId];
+      const sourceModule = getModule(modulesRef.current, sourceId);
+      const destModule = getModule(modulesRef.current, destId);
       if (!sourceModule || !destModule) return false;
 
       return patchConnections.connect({
@@ -120,51 +207,110 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
     [patchConnections],
   );
 
-  const resetConnections = useCallback(() => {
-    clearTimeout(pendingPatchRef.current);
-    pendingPatchRef.current = undefined;
+  const clearConnections = useCallback(() => {
+    clearTimeout(cableRestoreTimer.current);
+    cableRestoreTimer.current = undefined;
     patchConnections.clear();
     setConnections([]);
   }, [patchConnections]);
 
-  const loadPatch = useCallback(
-    (patch: Patch) => {
-      resetConnections();
+  const resetConnections = useCallback(() => {
+    publishPatchLoad({ kind: "idle" });
+    clearConnections();
+  }, [clearConnections, publishPatchLoad]);
 
-      for (const [id, state] of Object.entries(patch.modules ?? {})) {
-        modulesRef.current[id]?.setState?.(state);
+  const loadPatch = useCallback(
+    (input: Patch | File) => {
+      if (!(input instanceof File)) {
+        publishPatchLoad({ kind: "waiting", patch: input });
+        return;
       }
 
-      // Preserve the delay for module parameters to update before restoring cables.
-      pendingPatchRef.current = setTimeout(() => {
-        pendingPatchRef.current = undefined;
-        patch.connections?.forEach(connectCable);
+      // A file selection supersedes earlier requests immediately, not when the read resolves.
+      const reading: PatchLoad = { kind: "reading" };
+      publishPatchLoad(reading);
+      const readPatch = async () => {
+        try {
+          const content = await input.text();
+          if (latestLoad.current !== reading) return;
+          const patch = parsePatch(JSON.parse(content));
+          if (!patch) throw new Error("Invalid patch format");
+          publishPatchLoad({ kind: "waiting", patch });
+        } catch (error) {
+          if (latestLoad.current !== reading) return;
+          console.error("Failed to import patch:", error);
+          publishPatchLoad({
+            kind: "failed",
+            message: "Could not import the patch file. Check the file and try again.",
+          });
+        }
+      };
+      void readPatch();
+    },
+    [publishPatchLoad],
+  );
+
+  const applyReadyPatch = useCallback(() => {
+    if (patchLoad.kind !== "waiting" || latestLoad.current !== patchLoad || !sequencer) return;
+    const { patch } = patchLoad;
+    const prepared = preparePatchLoad(patch, modules);
+    if (prepared.kind === "waiting") return;
+    if (prepared.needsRandomAudio) {
+      if (randomWorklet.kind === "failed") {
+        publishPatchLoad({
+          kind: "failed",
+          message: `Could not load “${patch.name}”: Random audio is unavailable. Choose another patch or reload to retry.`,
+        });
+        return;
+      }
+      if (randomWorklet.kind !== "ready" || !getModule(modules, RANDOM_ID)?.outputs[RANDOM_OUTPUT])
+        return;
+    }
+
+    // Replace the live graph only after the explicit request can be applied.
+    sequencer.load(patch.modules[SEQUENCER_ID]);
+    clearConnections();
+    for (const [id, state] of Object.entries(patch.modules)) {
+      if (id !== SEQUENCER_ID) getModule(modules, id)?.setState(state);
+    }
+
+    // Let parameter effects run before connecting the patch's cables. Only another
+    // accepted patch or a graph reset can cancel this restore, not a pending request.
+    publishPatchLoad({ kind: "idle" });
+    if (prepared.connections.length > 0) {
+      cableRestoreTimer.current = setTimeout(() => {
+        cableRestoreTimer.current = undefined;
+        prepared.connections.forEach(connectCable);
         setConnections(patchConnections.getConnections());
       }, 50);
-    },
-    [connectCable, patchConnections, resetConnections],
-  );
+    }
+  }, [
+    clearConnections,
+    connectCable,
+    modules,
+    patchConnections,
+    patchLoad,
+    publishPatchLoad,
+    randomWorklet,
+    sequencer,
+  ]);
+
+  useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- Apply to the external audio graph after its modules register, and publish the result.
+    applyReadyPatch();
+  }, [applyReadyPatch]);
 
   const restoreDefaultPatch = useCallback(() => {
     loadPatch(DEFAULT_PATCH);
   }, [loadPatch]);
 
-  // Load the default patch after the initial module registrations settle.
-  useEffect(() => {
-    if (!hasInitializedRef.current) {
-      const timer = setTimeout(() => {
-        restoreDefaultPatch();
-        hasInitializedRef.current = true;
-      }, 100);
-      return () => clearTimeout(timer);
-    }
-  }, [modules, restoreDefaultPatch]);
-
   const value: AudioContextType = useMemo(
     () => ({
       audioCtx,
       analyserNode,
-      isWorkletLoaded,
+      sequencer,
+      randomWorklet,
+      patchLoadMessage: describePatchLoad(patchLoad),
       modules,
       connections,
       registerModule,
@@ -179,7 +325,9 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
     [
       audioCtx,
       analyserNode,
-      isWorkletLoaded,
+      sequencer,
+      randomWorklet,
+      patchLoad,
       modules,
       connections,
       registerModule,

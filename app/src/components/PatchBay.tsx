@@ -1,5 +1,7 @@
 import React, { useState } from "react";
 import { useAudioContext } from "../context/AudioContext";
+import { allowsCable, SEQUENCE_INPUTS, SEQUENCE_OUTPUTS } from "../audio/patching";
+import { SEQUENCER_ID } from "../audio/sequencerPattern";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 import {
   Select,
@@ -23,6 +25,13 @@ import {
   AlertDialogTitle,
 } from "./ui/alert-dialog";
 
+const sequenceInputs = Object.entries(SEQUENCE_INPUTS);
+const sequenceOutputs = Object.entries(SEQUENCE_OUTPUTS);
+const sourceLabel = (id: string, port: string) =>
+  id === SEQUENCER_ID
+    ? `Sequencer → ${sequenceOutputs.find(([name]) => name === port)?.[1] ?? port}`
+    : id;
+
 export const PatchBay: React.FC = () => {
   const { modules, connections, connect, disconnect } = useAudioContext();
 
@@ -43,42 +52,48 @@ export const PatchBay: React.FC = () => {
     destInput: string;
   } | null>(null);
 
-  // Filtering sources: Only audio nodes (Osc, LFO, etc.) can be sources.
-  // Actually, useAudioModule outputs define valid sources.
-  const sourceOptions = Object.entries(modules).flatMap(([modId, mod]) =>
-    Object.keys(mod.outputs).map((nodeName) => ({
-      id: modId,
-      node: nodeName,
-      label: `${modId}`,
-    })),
-  );
-
-  // Filtering destinations: Inputs and Params
-  const destInputs = Object.entries(modules).flatMap(([modId, mod]) => {
-    const paramKeys = new Set(Object.keys(mod.params));
-    // Only include inputs that are NOT in params (i.e. pure audio inputs)
-    const audioInputs = Object.keys(mod.inputs).filter((k) => !paramKeys.has(k));
-
-    return audioInputs.map((inputName) => ({
-      id: modId,
-      input: inputName,
-      type: "input",
-      // If module has only one audio input, use just the module ID as label
-      label: audioInputs.length === 1 ? `${modId}` : `${modId} ${inputName}`,
-    }));
+  const sourceOptions = Object.values(modules).flatMap((mod) => {
+    const names =
+      mod.sequencePorts?.kind === "source"
+        ? sequenceOutputs.map(([name]) => name)
+        : Object.keys(mod.outputs);
+    return names.map((node) => ({ id: mod.id, node, label: sourceLabel(mod.id, node) }));
   });
 
-  const destParams = Object.entries(modules).flatMap(([modId, mod]) =>
-    Object.keys(mod.params).map((paramName) => ({
-      id: modId,
-      input: paramName,
-      type: "param",
-      label: `${modId} ${paramName}`,
-    })),
-  );
+  const canSelectDestination = (source: string, destId: string, destInputName: string) => {
+    const [sourceId, sourceNodeName] = source.split(":");
+    const sourceModule = modules[sourceId];
+    const destModule = modules[destId];
+    if (!sourceModule) return !source && !Object.hasOwn(SEQUENCE_INPUTS, destInputName);
+    return !!destModule && allowsCable({ sourceModule, sourceNodeName, destModule, destInputName });
+  };
+  const hasDestination = canSelectDestination(selectedSourceId, selectedDestId, selectedDestInput);
+  const destInputs = Object.entries(modules)
+    .flatMap(([modId, mod]) => {
+      const paramKeys = new Set(Object.keys(mod.params));
+      // Only include inputs that are NOT in params (i.e. pure audio inputs)
+      const audioInputs = Object.keys(mod.inputs).filter((k) => !paramKeys.has(k));
+
+      return audioInputs.map((inputName) => ({
+        id: modId,
+        input: inputName,
+        // If module has only one audio input, use just the module ID as label.
+        label: audioInputs.length === 1 ? modId : `${modId} ${inputName}`,
+      }));
+    })
+    .filter(({ id, input }) => canSelectDestination(selectedSourceId, id, input));
+
+  const destParams = Object.entries(modules)
+    .flatMap(([modId, mod]) =>
+      [
+        ...Object.keys(mod.params).map((name) => [name, name]),
+        ...(mod.sequencePorts?.kind === "oscillator" ? sequenceInputs : []),
+      ].map(([input, label]) => ({ id: modId, input, label: `${modId} ${label}` })),
+    )
+    .filter(({ id, input }) => canSelectDestination(selectedSourceId, id, input));
 
   const handleConnect = () => {
-    if (!selectedSourceId || !selectedDestId || !selectedDestInput) return;
+    if (!selectedSourceId || !selectedDestId || !selectedDestInput || !hasDestination) return;
 
     const [sourceId, sourceNode] = selectedSourceId.split(":");
 
@@ -154,8 +169,7 @@ export const PatchBay: React.FC = () => {
     setSelectedDestInput("");
   };
 
-  const isSelfPatch =
-    selectedSourceId && selectedDestId && selectedSourceId.split(":")[0] === selectedDestId;
+  const isSelfPatch = selectedDestId !== "" && selectedSourceId.split(":")[0] === selectedDestId;
 
   return (
     <Card className="grow max-w-2xl bg-zinc-950 border-zinc-800 shadow-lg gap-1">
@@ -166,9 +180,23 @@ export const PatchBay: React.FC = () => {
         {/* New Connection Controls */}
         <div className="grid grid-cols-1 md:grid-cols-[1fr_1fr_auto] gap-4 items-end">
           <div className="flex flex-col">
-            <label className="text-xs font-medium text-zinc-400 mb-2">Source</label>
-            <Select value={selectedSourceId} onValueChange={(val) => setSelectedSourceId(val)}>
-              <SelectTrigger className="w-full bg-zinc-950 border-zinc-800 text-zinc-200">
+            <label htmlFor="patch-source" className="text-xs font-medium text-zinc-400 mb-2">
+              Source
+            </label>
+            <Select
+              value={selectedSourceId}
+              onValueChange={(val) => {
+                setSelectedSourceId(val);
+                if (!canSelectDestination(val, selectedDestId, selectedDestInput)) {
+                  setSelectedDestId("");
+                  setSelectedDestInput("");
+                }
+              }}
+            >
+              <SelectTrigger
+                id="patch-source"
+                className="w-full bg-zinc-950 border-zinc-800 text-zinc-200"
+              >
                 <SelectValue placeholder="Select..." />
               </SelectTrigger>
               <SelectContent className="bg-zinc-950 border-zinc-800 text-zinc-200 max-h-100">
@@ -182,7 +210,9 @@ export const PatchBay: React.FC = () => {
           </div>
 
           <div className="flex flex-col">
-            <label className="text-xs font-medium text-zinc-400 mb-2">Destination</label>
+            <label htmlFor="patch-destination" className="text-xs font-medium text-zinc-400 mb-2">
+              Destination
+            </label>
             <Select
               value={selectedDestId ? `${selectedDestId}:${selectedDestInput}` : ""}
               onValueChange={(val) => {
@@ -191,7 +221,10 @@ export const PatchBay: React.FC = () => {
                 setSelectedDestInput(inputName);
               }}
             >
-              <SelectTrigger className="w-full bg-zinc-950 border-zinc-800 text-zinc-200">
+              <SelectTrigger
+                id="patch-destination"
+                className="w-full bg-zinc-950 border-zinc-800 text-zinc-200"
+              >
                 <SelectValue placeholder="Select..." />
               </SelectTrigger>
               <SelectContent className="bg-zinc-950 border-zinc-800 text-zinc-200 max-h-100">
@@ -221,7 +254,7 @@ export const PatchBay: React.FC = () => {
 
           <Button
             onClick={handleConnect}
-            disabled={!selectedSourceId || !selectedDestId || (isSelfPatch as boolean)}
+            disabled={!selectedSourceId || !selectedDestId || !hasDestination || isSelfPatch}
             className="bg-zinc-100 text-zinc-900 hover:bg-zinc-200"
           >
             Add Patch
@@ -248,15 +281,23 @@ export const PatchBay: React.FC = () => {
                   key={conn.id}
                   className="flex items-center justify-between p-3 rounded bg-zinc-950 border border-zinc-700/50 group transition-colors"
                 >
-                  <div className="flex items-center gap-3 text-sm">
-                    <span className="text-zinc-300 font-mono">{conn.sourceModuleId}</span>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                    <span className="text-zinc-300 font-mono">
+                      {sourceLabel(conn.sourceModuleId, conn.sourceNodeName)}
+                    </span>
                     <span className="text-zinc-500">→</span>
                     <span className="text-zinc-300 font-mono">{conn.destModuleId}</span>
-                    <span className="text-zinc-600 text-xs">({conn.destInputName})</span>
+                    <span className="text-zinc-400 text-xs">
+                      (
+                      {sequenceInputs.find(([name]) => name === conn.destInputName)?.[1] ??
+                        conn.destInputName}
+                      )
+                    </span>
                   </div>
                   <Button
                     variant="ghost"
                     size="icon"
+                    aria-label={`Remove cable from ${sourceLabel(conn.sourceModuleId, conn.sourceNodeName)} to ${conn.destModuleId} ${conn.destInputName}`}
                     onClick={() => disconnect(conn.id)}
                     className="h-6 w-6 text-zinc-500 hover:text-red-400 hover:bg-zinc-700/50"
                   >

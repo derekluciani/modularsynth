@@ -186,7 +186,7 @@ export function MidiControls({ children }: { children: ReactNode }) {
   }
   const describeTarget = (id: TargetId) => {
     const target = targets.find((entry) => entry.id === id);
-    return target ? targetName(target) : `Unavailable parameter (${id})`;
+    return target ? targetName(target) : `Unavailable target (${id})`;
   };
   const describeAssignment = (assignment: (typeof assignments)[number]) =>
     `${describeSource(assignment)} to ${describeTarget(assignment.target)}`;
@@ -196,9 +196,16 @@ export function MidiControls({ children }: { children: ReactNode }) {
       case "conflict":
         return ""; // The modal announces its own title and description.
       case "choose-target":
-        return "Step 1 of 2: Choose a synth parameter.";
-      case "capture":
-        return `Step 2 of 2: Move a MIDI knob or fader for ${describeTarget(learn.target)}.`;
+        return "Step 1 of 2: Choose a synth target.";
+      case "capture": {
+        const action = targets.some(
+          (target) => target.id === learn.target && target.kind === "action",
+        );
+        const instruction = action
+          ? "Press the desired MIDI CC button"
+          : "Move a MIDI knob or fader";
+        return `Step 2 of 2: ${instruction} for ${describeTarget(learn.target)}.`;
+      }
       case "learned":
         return `Assigned ${describeAssignment(learn.assignment)}.`;
       case "removed":
@@ -315,18 +322,18 @@ export function MidiControls({ children }: { children: ReactNode }) {
               </Button>
               <p className="text-zinc-300">
                 {learnStatus ||
-                  "Learn or rebind an assignment by choosing a parameter, then moving a MIDI knob or fader."}
+                  "Choose a target, then move a MIDI knob or fader for a parameter or press a CC button for transport."}
               </p>
               {/* Unmount the Select, including its portal, when the workflow leaves target selection. */}
               {choosingParameter && (
                 <div className="max-w-md space-y-2">
-                  <Label htmlFor={targetId}>Synth parameter</Label>
+                  <Label htmlFor={targetId}>Synth target</Label>
                   <Select
                     value={learn.kind === "capture" ? learn.target : ""}
                     onValueChange={model.choose}
                   >
                     <SelectTrigger id={targetId} ref={targetTrigger} className={selectStyle}>
-                      <SelectValue placeholder="Select a parameter" />
+                      <SelectValue placeholder="Select a target" />
                     </SelectTrigger>
                     <SelectContent
                       className={menuStyle}
@@ -372,8 +379,8 @@ export function MidiControls({ children }: { children: ReactNode }) {
               ) : (
                 <>
                   <p className="text-zinc-400">
-                    Move a mapped control to meet or pass the on-screen position before it takes
-                    over.
+                    For mapped sliders, move the hardware control to meet or pass the on-screen
+                    position before it takes over.
                   </p>
                   <ul className="divide-y divide-zinc-800">
                     {assignments.map((assignment) => (

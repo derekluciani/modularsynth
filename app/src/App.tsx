@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { AudioContextProvider } from "./context/AudioContextProvider";
 import { Oscillator } from "./components/modules/Oscillator";
+import { Sequencer } from "./components/modules/Sequencer";
 import { AudioOut } from "./components/modules/AudioOut";
 import { Filter } from "./components/modules/Filter";
 import { LFO } from "./components/modules/LFO";
@@ -19,6 +20,7 @@ const Synth = () => {
   return (
     <div className="space-y-2">
       <SpectrumAnalyzer />
+      <Sequencer />
       <div className="flex flex-wrap justify-center gap-2">
         <Oscillator id="osc-1" name="Oscillator 1" />
         <Oscillator id="osc-2" name="Oscillator 2" />
@@ -30,7 +32,7 @@ const Synth = () => {
         <Filter id="filter-2" name="Filter 2" />
         <Distortion id="distort" name="Distortion" />
         <Delay id="delay" name="Delay" />
-        <Random id="random" name="Random" />
+        <Random name="Random" />
       </div>
       <div className="flex flex-wrap justify-center gap-2">
         <LFO id="lfo-1" name="LFO 1" />

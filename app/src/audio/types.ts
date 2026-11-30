@@ -1,4 +1,7 @@
+import type { createSequencerTransport } from "./sequencerTransport";
+
 export type ModuleType =
+  | "Sequencer"
   | "Oscillator"
   | "Filter"
   | "LFO"
@@ -16,6 +19,9 @@ export interface AudioModuleRegistryItem {
   params: Record<string, AudioParam>;
   getState: () => Record<string, unknown>;
   setState: (state: Record<string, unknown>) => void;
+  sequencePorts?:
+    | { kind: "source"; pitch: AudioNode; knobMute: AudioNode; gate: AudioNode }
+    | { kind: "oscillator"; pitch: AudioParam; knobGain: AudioParam; gate: AudioParam };
 }
 
 export interface Connection {
@@ -41,10 +47,17 @@ export interface Patch {
   connections: SerializedConnection[];
 }
 
+export type RandomWorklet =
+  | { kind: "loading" }
+  | { kind: "failed" }
+  | { kind: "ready"; output: GainNode; rate: AudioParam };
+
 export interface AudioContextType {
   audioCtx: AudioContext | null;
   analyserNode: AnalyserNode | null;
-  isWorkletLoaded: boolean;
+  sequencer: ReturnType<typeof createSequencerTransport> | null;
+  randomWorklet: RandomWorklet;
+  patchLoadMessage: string | null;
   modules: Record<string, AudioModuleRegistryItem>;
   connections: Connection[];
   registerModule: (id: string, data: AudioModuleRegistryItem) => void;
@@ -54,5 +67,5 @@ export interface AudioContextType {
   resetConnections: () => void;
   restoreDefaultPatch: () => void;
   resumeContext: () => Promise<void>;
-  loadPatch: (patch: Patch) => void;
+  loadPatch: (input: Patch | File) => void;
 }

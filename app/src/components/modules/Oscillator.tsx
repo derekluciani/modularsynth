@@ -4,6 +4,7 @@ import { useAudioModule } from "../../audio/useAudioModule";
 import { linearSlider, logarithmicSlider } from "../../midi/parameter";
 import { useContinuousParameter } from "../../midi/useContinuousParameter";
 import { DEFAULT_PATCH } from "../../audio/defaultPatch";
+import { createOscillatorVoice } from "../../audio/sequencerAudio";
 import { Card, CardContent, CardHeader, CardTitle } from "../ui/card";
 import { Slider } from "../ui/slider";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
@@ -14,10 +15,8 @@ interface OscillatorProps {
   name: string;
 }
 
-interface OscillatorState {
-  freq?: number;
-  type?: OscillatorType;
-  level?: number;
+function isWaveform(value: unknown): value is Exclude<OscillatorType, "custom"> {
+  return value === "sine" || value === "square" || value === "sawtooth" || value === "triangle";
 }
 
 const pitchScale = logarithmicSlider({ min: 20, max: 3000 });
@@ -25,10 +24,7 @@ const levelScale = linearSlider({ min: 0, max: 1, step: 0.01 });
 
 export const Oscillator: React.FC<OscillatorProps> = ({ id, name }) => {
   const { audioCtx } = useAudioContext();
-  const defaultValues =
-    (DEFAULT_PATCH.modules[
-      id as keyof typeof DEFAULT_PATCH.modules
-    ] as unknown as OscillatorState) || {};
+  const defaultValues = DEFAULT_PATCH.modules[id];
 
   const {
     value: freq,
@@ -36,49 +32,30 @@ export const Oscillator: React.FC<OscillatorProps> = ({ id, name }) => {
     slider: pitchSlider,
   } = useContinuousParameter(
     { moduleId: id, moduleName: name, parameterId: "freq", label: "Pitch", scale: pitchScale },
-    defaultValues.freq ?? 440,
+    typeof defaultValues?.freq === "number" ? defaultValues.freq : 440,
   );
-  const [type, setType] = useState<OscillatorType>(
-    (defaultValues.type as OscillatorType) ?? "sine",
-  );
+  const [type, setType] = useState(isWaveform(defaultValues?.type) ? defaultValues.type : "sine");
   const {
     value: level,
     setFromPatch: setLevelFromPatch,
     slider: levelSlider,
   } = useContinuousParameter(
     { moduleId: id, moduleName: name, parameterId: "level", label: "Level", scale: levelScale },
-    defaultValues.level ?? 0.5,
+    typeof defaultValues?.level === "number" ? defaultValues.level : 0.5,
   );
 
-  const [nodes, setNodes] = useState<{ osc: OscillatorNode; gain: GainNode } | null>(null);
-  const nodesRef = useRef<{ osc: OscillatorNode; gain: GainNode } | null>(null);
+  const [nodes, setNodes] = useState<ReturnType<typeof createOscillatorVoice> | null>(null);
 
   useEffect(() => {
     if (!audioCtx) return;
-
-    // Create nodes
-    const osc = audioCtx.createOscillator();
-    const gain = audioCtx.createGain();
-
-    // Initial values
-    osc.type = type;
-    osc.frequency.value = freq;
-    gain.gain.value = level;
-
-    // Connect internal graph
-    // Connect internal graph
-    osc.connect(gain);
-    osc.start();
-
-    // Store nodes in state to trigger re-render and registration
-    nodesRef.current = { osc, gain };
-    setNodes({ osc, gain });
-
-    return () => {
-      osc.stop();
-      osc.disconnect();
-      gain.disconnect();
-    };
+    const voice = createOscillatorVoice({
+      context: audioCtx,
+      frequency: freq,
+      waveform: type,
+      level,
+    });
+    setNodes(voice);
+    return () => voice.dispose();
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [audioCtx]); // Only re-run if ctx changes (mount)
 
@@ -91,9 +68,7 @@ export const Oscillator: React.FC<OscillatorProps> = ({ id, name }) => {
 
   useEffect(() => {
     if (nodes && audioCtx) {
-      // We use setTargetAtTime for smooth transitions if needed, or just direct assignment for UI control
-      // Direct assignment is fine for this simple synth unless we get clicking
-      nodes.osc.frequency.setTargetAtTime(freq, audioCtx.currentTime, 0.01);
+      nodes.knob.offset.setTargetAtTime(freq, audioCtx.currentTime, 0.01);
     }
   }, [freq, audioCtx, nodes]);
 
@@ -130,8 +105,9 @@ export const Oscillator: React.FC<OscillatorProps> = ({ id, name }) => {
               level: nodes.gain.gain,
             },
             outputs: {
-              output: nodes.gain,
+              output: nodes.output,
             },
+            sequencePorts: nodes.sequencePorts,
             params: {
               pitch: nodes.osc.frequency,
               level: nodes.gain.gain,
@@ -141,14 +117,10 @@ export const Oscillator: React.FC<OscillatorProps> = ({ id, name }) => {
               type: typeRef.current,
               level: levelRef.current,
             }),
-            setState: (state: Record<string, unknown>) => {
-              const s = state as unknown as OscillatorState;
-              if (typeof s.freq === "number" && Number.isFinite(s.freq)) setFreqFromPatch(s.freq);
-              if (s.type !== undefined) setType(s.type);
-              // if (s.unison !== undefined) setUnison(s.unison); // These lines were commented out in the original request, but added for completeness based on the instruction.
-              // if (s.detune !== undefined) setDetune(s.detune); // These lines were commented out in the original request, but added for completeness based on the instruction.
-              if (typeof s.level === "number" && Number.isFinite(s.level))
-                setLevelFromPatch(s.level);
+            setState: ({ freq, type, level }: Record<string, unknown>) => {
+              if (typeof freq === "number" && Number.isFinite(freq)) setFreqFromPatch(freq);
+              if (isWaveform(type)) setType(type);
+              if (typeof level === "number" && Number.isFinite(level)) setLevelFromPatch(level);
             },
           }
         : null,
@@ -187,7 +159,12 @@ export const Oscillator: React.FC<OscillatorProps> = ({ id, name }) => {
         {/* Shape */}
         <div className="space-y-2">
           <Label className="text-xs text-zinc-400">Shape</Label>
-          <Select value={type} onValueChange={(v) => setType(v as OscillatorType)}>
+          <Select
+            value={type}
+            onValueChange={(value) => {
+              if (isWaveform(value)) setType(value);
+            }}
+          >
             <SelectTrigger className="h-8 text-xs bg-zinc-950 border-zinc-800 text-zinc-100">
               <SelectValue />
             </SelectTrigger>

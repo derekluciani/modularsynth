@@ -2,6 +2,8 @@ import React, { useState } from "react";
 import { useAudioContext } from "../context/AudioContext";
 import { defaultPresets } from "../data/presets";
 import type { Patch } from "../audio/types";
+import { parseSavedPatches } from "../audio/parsePatch";
+import { SEQUENCER_ID } from "../audio/sequencerPattern";
 import { getLocalPreference, setLocalPreference } from "../lib/local-preferences";
 import { Button } from "./ui/button";
 import {
@@ -25,11 +27,13 @@ import { Label } from "./ui/label";
 import { Download, Upload, Save, FolderOpen, Trash2 } from "lucide-react";
 
 export const PresetManager: React.FC = () => {
-  const { modules, connections, loadPatch, resumeContext } = useAudioContext();
+  const { modules, connections, loadPatch, patchLoadMessage, resumeContext } = useAudioContext();
+  // Don't accept a preset before the sequencer exists.
+  const canLoadPatch = Boolean(modules[SEQUENCER_ID]);
   const [presets, setPresets] = useState<Patch[]>(() => {
     try {
       const saved = localStorage.getItem("synth_presets");
-      return saved ? (JSON.parse(saved) as Patch[]) : [];
+      return saved ? parseSavedPatches(JSON.parse(saved)) : [];
     } catch (error) {
       console.error("Failed to load presets", error);
       return [];
@@ -143,26 +147,7 @@ export const PresetManager: React.FC = () => {
     const file = event.target.files?.[0];
     if (!file) return;
 
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      try {
-        const content = e.target?.result as string;
-        const patch = JSON.parse(content) as Patch;
-
-        // Basic validation
-        if (!patch.modules || !patch.connections) {
-          throw new Error("Invalid patch format");
-        }
-
-        loadPatch(patch);
-      } catch (err) {
-        console.error(err);
-        alert(
-          "The file failed to load, please try again. If the problem persists, check for issues with the patch data.",
-        );
-      }
-    };
-    reader.readAsText(file);
+    loadPatch(file);
     // Reset input
     event.target.value = "";
   };
@@ -176,6 +161,7 @@ export const PresetManager: React.FC = () => {
               variant="outline"
               size="sm"
               onClick={dismissTooltip}
+              disabled={!canLoadPatch}
               className="gap-2 bg-zinc-900 border-zinc-800 hover:bg-zinc-800 text-zinc-300"
             >
               <FolderOpen className="w-4 h-4" />
@@ -191,7 +177,7 @@ export const PresetManager: React.FC = () => {
                 key={`factory-${i}`}
                 onClick={() => {
                   requestAudioResume();
-                  loadPatch(preset as unknown as Patch);
+                  loadPatch(preset);
                 }}
                 className="focus:bg-zinc-900 focus:text-zinc-100 cursor-pointer"
               >
@@ -286,11 +272,13 @@ export const PresetManager: React.FC = () => {
           type="file"
           accept=".json"
           onChange={importPatch}
+          disabled={!canLoadPatch}
           className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
         />
         <Button
           variant="outline"
           size="sm"
+          disabled={!canLoadPatch}
           className="gap-2 bg-zinc-900 border-zinc-800 hover:bg-zinc-800 text-zinc-300 pointer-events-none"
         >
           <Download className="w-4 h-4" />
@@ -307,6 +295,12 @@ export const PresetManager: React.FC = () => {
         <Upload className="w-4 h-4" />
         Export
       </Button>
+      <div
+        role="status"
+        className={patchLoadMessage ? "basis-full text-xs text-zinc-300" : "sr-only"}
+      >
+        {patchLoadMessage}
+      </div>
     </div>
   );
 };

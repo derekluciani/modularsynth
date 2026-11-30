@@ -1,0 +1,172 @@
+{
+  "name": "Melody + Drone",
+  "patchID": 1780000000038,
+  "modules": {
+    "osc-1": {
+      "freq": 262,
+      "type": "triangle",
+      "level": 0.32
+    },
+    "osc-2": {
+      "freq": 130.813,
+      "type": "sine",
+      "level": 0.18
+    },
+    "osc-3": {
+      "freq": 20,
+      "type": "sawtooth",
+      "level": 0
+    },
+    "osc-4": {
+      "freq": 20,
+      "type": "sawtooth",
+      "level": 0
+    },
+    "filter-1": {
+      "cutoff": 2400,
+      "res": 0.5,
+      "type": "lowpass"
+    },
+    "filter-2": {
+      "cutoff": 0,
+      "res": 0,
+      "type": "lowpass"
+    },
+    "distort": {
+      "drive": 0,
+      "amount": 0,
+      "oversample": "4x"
+    },
+    "delay": {
+      "time": 0.01,
+      "feedback": 0.001
+    },
+    "random": {
+      "rate": 0.1,
+      "level": 0
+    },
+    "lfo-1": {
+      "freq": 0.1,
+      "amount": 0,
+      "type": "sine"
+    },
+    "lfo-2": {
+      "freq": 0.1,
+      "amount": 0,
+      "type": "sine"
+    },
+    "lfo-3": {
+      "freq": 0.1,
+      "amount": 0,
+      "type": "sine"
+    },
+    "amp": {
+      "gain": 0.6
+    },
+    "speaker": {
+      "volume": -8,
+      "pan": 0,
+      "isMuted": false
+    },
+    "sequencer": {
+      "bpm": 108,
+      "rate": "eighth",
+      "loopLength": 8,
+      "gateLength": 72,
+      "steps": [
+        {
+          "kind": "note",
+          "pitch": 60
+        },
+        {
+          "kind": "note",
+          "pitch": 67
+        },
+        {
+          "kind": "note",
+          "pitch": 63
+        },
+        {
+          "kind": "rest"
+        },
+        {
+          "kind": "note",
+          "pitch": 70
+        },
+        {
+          "kind": "note",
+          "pitch": 67
+        },
+        {
+          "kind": "note",
+          "pitch": 63
+        },
+        {
+          "kind": "rest"
+        },
+        {
+          "kind": "rest"
+        },
+        {
+          "kind": "rest"
+        },
+        {
+          "kind": "rest"
+        },
+        {
+          "kind": "rest"
+        },
+        {
+          "kind": "rest"
+        },
+        {
+          "kind": "rest"
+        },
+        {
+          "kind": "rest"
+        },
+        {
+          "kind": "rest"
+        }
+      ]
+    }
+  },
+  "connections": [
+    {
+      "sourceId": "osc-1",
+      "sourceNode": "output",
+      "destId": "filter-1",
+      "destInput": "input"
+    },
+    {
+      "sourceId": "filter-1",
+      "sourceNode": "output",
+      "destId": "amp",
+      "destInput": "input"
+    },
+    {
+      "sourceId": "amp",
+      "sourceNode": "output",
+      "destId": "speaker",
+      "destInput": "input"
+    },
+    {
+      "sourceId": "osc-2",
+      "sourceNode": "output",
+      "destId": "filter-1",
+      "destInput": "input"
+    },
+    {
+      "sourceId": "sequencer",
+      "sourceNode": "pitch",
+      "destId": "osc-1",
+      "destInput": "sequencePitch"
+    },
+    {
+      "sourceId": "sequencer",
+      "sourceNode": "gate",
+      "destId": "osc-1",
+      "destInput": "gate"
+    }
+  ]
+}

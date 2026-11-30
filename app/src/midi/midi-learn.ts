@@ -1,6 +1,6 @@
 import { decodeControlChange, MAX_CC_VALUE, sameSource, type InputId } from "./cc";
 import { conflictsWith, type Assignment, type createMappingStorage } from "./mapping-storage";
-import type { ParameterControl, Target, TargetId } from "./parameter";
+import type { MidiControl, Target, TargetId } from "./parameter";
 import { createSnapshotStore } from "./store";
 
 type LearnState =
@@ -16,6 +16,8 @@ type LearnSnapshot = {
   persisted: boolean;
 };
 
+const ACTIVATION_THRESHOLD = 64;
+
 type Pickup = { revision: number } & (
   | { kind: "waiting"; position: number }
   | { kind: "following" }
@@ -23,7 +25,7 @@ type Pickup = { revision: number } & (
 
 export class MidiLearn {
   private input: InputId | null = null;
-  private controls = new Map<TargetId, ParameterControl>();
+  private controls = new Map<TargetId, MidiControl>();
   private pickups = new Map<TargetId, Pickup>();
   private state = createSnapshotStore<LearnSnapshot>({
     targets: [],
@@ -45,7 +47,7 @@ export class MidiLearn {
     this.state.publish({ ...this.getSnapshot(), ...changes });
   }
 
-  register(control: ParameterControl) {
+  register(control: MidiControl) {
     const { id } = control.target;
     this.controls.set(id, control);
     this.update({ targets: [...this.controls.values()].map(({ target }) => target) });
@@ -130,6 +132,9 @@ export class MidiLearn {
     const { assignments, learn } = this.getSnapshot();
     if (learn.kind === "choose-target" || learn.kind === "conflict") return;
     if (learn.kind === "capture") {
+      const control = this.controls.get(learn.target);
+      if (!control || (control.target.kind === "action" && message.value < ACTIVATION_THRESHOLD))
+        return;
       const next = { target: learn.target, channel: message.channel, cc: message.cc };
       const replaced = assignments.filter(
         (existing) =>
@@ -145,6 +150,10 @@ export class MidiLearn {
     if (!assignment) return;
     const control = this.controls.get(assignment.target);
     if (!control) return;
+    if ("activate" in control) {
+      if (message.value >= ACTIVATION_THRESHOLD) control.activate();
+      return;
+    }
 
     const revision = control.getRevision();
     const last = this.pickups.get(assignment.target);
