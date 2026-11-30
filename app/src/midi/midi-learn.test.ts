@@ -30,10 +30,22 @@ function memoryStorage() {
 function setup(storage?: ReturnType<typeof createMappingStorage>) {
   const browser = memoryStorage();
   const model = new MidiLearn(storage ?? createMappingStorage(() => browser));
-  function register(parameterId: string, initialValue = 0.5, scale = linear) {
+  function register(
+    parameterId: string,
+    initialValue = 0.5,
+    scale = linear,
+    isLocked?: () => boolean,
+  ) {
     const setValue = vi.fn();
     const control = createParameterControl({
-      options: { moduleId: "demo", moduleName: "Demo", parameterId, label: parameterId, scale },
+      options: {
+        moduleId: "demo",
+        moduleName: "Demo",
+        parameterId,
+        label: parameterId,
+        scale,
+        isLocked,
+      },
       initialValue,
       setValue,
     });
@@ -148,10 +160,8 @@ describe("sequencer transport actions", () => {
       now: () => time,
       isRunning: () => true,
       resume: vi.fn(),
-      cancelFrom: vi.fn(),
-      pitch: vi.fn(),
-      gate,
     });
+    sequencer.attach("osc-1", { cancelFrom: vi.fn(), pitch: vi.fn(), gate, suppress: vi.fn() });
     const unregister = registerSequencerActions({ model, sequencer });
     return {
       sequencer,
@@ -185,11 +195,12 @@ describe("sequencer transport actions", () => {
     send(127, 17, 0xb0, second);
     expect(transport().kind).toBe("stopped");
     send(64);
-    tick(0.075);
-    tick(0.14);
-    expect(transport()).toEqual({ kind: "playing", playhead: 1 });
+    tick(0.21);
+    tick(0.27);
+    expect(transport()).toEqual({ kind: "playing" });
+    expect(sequencer.getSnapshot().tracks[0]?.playhead).toBe(1);
     send(127);
-    expect(transport()).toEqual({ kind: "playing", playhead: 1 });
+    expect(sequencer.getSnapshot().tracks[0]?.playhead).toBe(1);
 
     choose(stop);
     send(63, 18, 0xb1);
@@ -219,7 +230,8 @@ describe("sequencer transport actions", () => {
     ]);
     restored.send(127);
     reconnected.tick(0.02);
-    expect(reconnected.transport()).toEqual({ kind: "playing", playhead: 0 });
+    expect(reconnected.transport()).toEqual({ kind: "playing" });
+    expect(reconnected.sequencer.getSnapshot().tracks[0]?.playhead).toBe(0);
     restored.send(64, 18, 0xb1);
     expect(reconnected.transport().kind).toBe("stopped");
     restored.model.remove(play);
@@ -384,6 +396,36 @@ describe("MIDI pickup and slider conversion", () => {
     expect(level.setValue).toHaveBeenCalledExactlyOnceWith(0.3);
     send(127, 18);
     expect(gain.setValue).toHaveBeenLastCalledWith(1);
+  });
+
+  it("ignores locked tuning input without changing its mapping, value, or pickup history", () => {
+    const { model, register, choose, send } = setup();
+    let locked = false;
+    const tuning = register("freq", 0.5, linear, () => locked);
+    const level = register("level");
+    choose(tuning.id);
+    send(64);
+    choose(level.id);
+    send(64, 18);
+    send(20);
+    locked = true;
+    send(100);
+    send(64);
+    send(64, 18);
+    tuning.control.setFromScreen(0.9);
+    expect(tuning.setValue).not.toHaveBeenCalled();
+    expect(level.setValue).toHaveBeenCalledExactlyOnceWith(0.5);
+    expect(model.getSnapshot().assignments).toHaveLength(2);
+    locked = false;
+    send(30);
+    expect(tuning.setValue).not.toHaveBeenCalled();
+    send(100);
+    expect(tuning.setValue).toHaveBeenCalledExactlyOnceWith(0.79);
+    locked = true;
+    send(0);
+    locked = false;
+    send(30);
+    expect(tuning.setValue).toHaveBeenLastCalledWith(0.24);
   });
 
   it("uses the slider range, step and logarithmic mapping including true zero", () => {

@@ -11,7 +11,9 @@ Open the local URL printed by the dev server. Press `Ctrl+C` to stop it.
 
 ## Sequencer
 
-Choose **Load → Melody + Drone**, press **Play** on the Sequencer to hear the melody, then press **Stop** to hear the drone continue. Select a numbered step to edit its note or turn it into a rest. In the Patch Bay, connect **Sequencer → Pitch** to an oscillator’s **Sequence Pitch** and **Sequencer → Gate** to its **Gate**. Either cable can be used on its own or sent to several oscillators. Leave the drone’s Gate unpatched so it plays continuously.
+Choose **Load → Melody + Drone**, press **Play** on the Sequencer to hear the melody, then press **Stop** to hear the unpatched drone continue. In the Patch Bay, connect **Sequencer → Pitch** to an oscillator’s **Sequence Pitch** or **Sequencer → Gate** to its **Gate** to reveal that oscillator’s track. Pitch takes over manual tuning; Gate does not. Removing an oscillator’s last Sequencer cable clears its track.
+
+Tracks share BPM and transport but have separate step rates, loop lengths, and gate lengths. Click a step, select a note and octave or **Rest**, then choose **Save** to commit it. **Mute** silences the track without stopping it. **Solo** lets one track play on its own, even if it is muted. Patches save each track’s Mute setting, but never Solo or playback state.
 
 ## MIDI Learn
 
@@ -27,6 +29,14 @@ To control the sequencer, choose **Sequencer Play** as the Learn target, then pr
 vp check
 vp test --run
 vp run build
+```
+
+## Sequencer audio regression (#39)
+
+Run `vp run dev` and paste this in the Chromium DevTools console on the app page. It uses `OfflineAudioContext` to check independent Pitch/Gate routing, gate length and rests, Mute and Solo, effect tails, the unpatched drone, and manual pitch restoration after unplugging. It throws on failure.
+
+```js
+await (await import("/src/audio/sequencer.browser.ts")).runSequencerRegression();
 ```
 
 ## Filter cutoff regression (#35)

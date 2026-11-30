@@ -8,7 +8,7 @@ import type {
   RandomWorklet,
   SerializedConnection,
 } from "../audio/types";
-import { createPatchConnections } from "../audio/patching";
+import { createPatchConnections, hasSequencePitch } from "../audio/patching";
 import { DEFAULT_PATCH } from "../audio/defaultPatch";
 import { parsePatch } from "../audio/parsePatch";
 import {
@@ -60,6 +60,10 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
   // Modules initialize their own defaults, and the default patch has no cables.
   // Start empty without replaying a patch after the user can edit the live graph.
   const [patchConnections] = useState(createPatchConnections);
+  const isOscillatorTuningLocked = useCallback(
+    (id: string) => hasSequencePitch(patchConnections.getConnections(), id),
+    [patchConnections],
+  );
   const [connections, setConnections] = useState<Connection[]>([]);
   const [patchLoad, setPatchLoad] = useState<PatchLoad>({ kind: "idle" });
   const latestLoad = useRef<PatchLoad | null>(null);
@@ -268,7 +272,7 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
     }
 
     // Replace the live graph only after the explicit request can be applied.
-    sequencer.load(patch.modules[SEQUENCER_ID]);
+    sequencer.stop();
     clearConnections();
     for (const [id, state] of Object.entries(patch.modules)) {
       if (id !== SEQUENCER_ID) getModule(modules, id)?.setState(state);
@@ -281,8 +285,12 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
       cableRestoreTimer.current = setTimeout(() => {
         cableRestoreTimer.current = undefined;
         prepared.connections.forEach(connectCable);
+        // Only restore patterns for tracks whose cables actually connected.
+        sequencer.load(patch.modules[SEQUENCER_ID]);
         setConnections(patchConnections.getConnections());
       }, 50);
+    } else {
+      sequencer.load(patch.modules[SEQUENCER_ID]);
     }
   }, [
     clearConnections,
@@ -313,6 +321,7 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
       patchLoadMessage: describePatchLoad(patchLoad),
       modules,
       connections,
+      isOscillatorTuningLocked,
       registerModule,
       unregisterModule,
       connect,
@@ -330,6 +339,7 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
       patchLoad,
       modules,
       connections,
+      isOscillatorTuningLocked,
       registerModule,
       unregisterModule,
       connect,

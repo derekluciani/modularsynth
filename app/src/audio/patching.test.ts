@@ -1,11 +1,16 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
-import { createPatchConnections } from "./patching";
+import { createPatchConnections, hasSequencePitch } from "./patching";
+import { createSequencerRouting } from "./sequencerAudio";
+import { createSequencerTransport } from "./sequencerTransport";
 import type { AudioModuleRegistryItem } from "./types";
 
 // Node does not provide a Web Audio graph. Record node/param calls for the routing tests.
 class TestGainNode {
   readonly context: Pick<BaseAudioContext, "sampleRate">;
   gain = { value: 1 };
+  offset = { value: 1, setValueAtTime: vi.fn(), cancelScheduledValues: vi.fn() };
+  start = vi.fn();
+  stop = vi.fn();
   onConnect = vi.fn();
   onDisconnect = vi.fn();
   connect = this.onConnect;
@@ -20,12 +25,14 @@ afterEach(() => vi.unstubAllGlobals());
 
 function setup() {
   const createIIRFilter = vi.fn(() => new TestGainNode(context));
+  const createConstantSource = vi.fn(() => new TestGainNode(context));
   vi.stubGlobal("GainNode", TestGainNode);
   vi.stubGlobal(
     "OfflineAudioContext",
     class {
       sampleRate = 48000;
       createIIRFilter = createIIRFilter;
+      createConstantSource = createConstantSource;
     },
   );
   const context = new OfflineAudioContext(1, 48000, 48000);
@@ -56,7 +63,7 @@ function setup() {
     destInputName: string,
   ) => cables.connect({ sourceModule, sourceNodeName: "output", destModule, destInputName });
 
-  return { cables, connect, createIIRFilter, makeModule, context };
+  return { cables, connect, createIIRFilter, createConstantSource, makeModule, context };
 }
 
 it.each([
@@ -164,11 +171,14 @@ it("detaches the smoother when unregistering a source already disconnected by mo
   expect(cables.getConnections()).toEqual([]);
 });
 
-it("restricts sequencer ports, fans out, and detaches dedicated controls independently", () => {
-  const { cables, connect, context, makeModule } = setup();
-  const { module: sequencer, node: pitch } = makeModule("sequencer", "Sequencer");
-  const { node: mute } = makeModule("mute", "Sequencer");
-  const { node: gate } = makeModule("gate", "Sequencer");
+it("routes independent voices, removes only the last cable's track, and keeps other routes intact", () => {
+  const { cables, connect, context, makeModule, createConstantSource, createIIRFilter } = setup();
+  const { module: sequencer } = makeModule("sequencer", "Sequencer");
+  const transport = createSequencerTransport({
+    now: () => 0,
+    isRunning: () => true,
+    resume: vi.fn(),
+  });
   const makeOsc = (id: string) => {
     const voice = makeModule(id, "Oscillator");
     const ports = {
@@ -176,6 +186,7 @@ it("restricts sequencer ports, fans out, and detaches dedicated controls indepen
       pitch: voice.node.gain,
       knobGain: new GainNode(context).gain,
       gate: new GainNode(context).gain,
+      suppress: vi.fn(),
     } satisfies NonNullable<AudioModuleRegistryItem["sequencePorts"]>;
     voice.module.sequencePorts = ports;
     return { ...voice, ports };
@@ -185,7 +196,7 @@ it("restricts sequencer ports, fans out, and detaches dedicated controls indepen
   const drone = makeOsc("osc-3");
   const { module: lfo, node: fm } = makeModule("lfo", "LFO");
   const { module: amp } = makeModule("amp", "Amp");
-  sequencer.sequencePorts = { kind: "source", pitch, knobMute: mute, gate };
+  sequencer.sequencePorts = createSequencerRouting(context, transport);
   const patch = (
     sourceNodeName: string,
     destModule: AudioModuleRegistryItem,
@@ -210,21 +221,38 @@ it("restricts sequencer ports, fans out, and detaches dedicated controls indepen
   expect(drone.ports.gate.value).toBe(0);
   expect(drone.ports.knobGain.value).toBe(1);
   expect(osc2.ports.gate.value).toBe(0);
-  expect(pitch.onConnect.mock.calls).toEqual([[osc1.ports.pitch], [osc2.ports.pitch]]);
-  expect(mute.onConnect.mock.calls).toEqual([[osc1.ports.knobGain], [osc2.ports.knobGain]]);
-  expect(gate.onConnect.mock.calls).toEqual([[osc2.ports.gate], [drone.ports.gate]]);
+  const [pitch1Signal, knob1Signal, , pitch2Signal, knob2Signal] =
+    createConstantSource.mock.results.map(({ value }) => value);
+  const [, gate2Signal, gate3Signal] = createIIRFilter.mock.results.map(({ value }) => value);
+  expect(pitch1Signal.onConnect).toHaveBeenCalledExactlyOnceWith(osc1.ports.pitch);
+  expect(knob1Signal.onConnect).toHaveBeenCalledExactlyOnceWith(osc1.ports.knobGain);
+  expect(pitch2Signal.onConnect).toHaveBeenCalledExactlyOnceWith(osc2.ports.pitch);
+  expect(knob2Signal.onConnect).toHaveBeenCalledExactlyOnceWith(osc2.ports.knobGain);
+  expect(gate2Signal.onConnect).toHaveBeenCalledExactlyOnceWith(osc2.ports.gate);
+  expect(gate3Signal.onConnect).toHaveBeenCalledExactlyOnceWith(drone.ports.gate);
+  expect(hasSequencePitch(cables.getConnections(), osc2.module.id)).toBe(true);
+  expect(hasSequencePitch(cables.getConnections(), drone.module.id)).toBe(false);
   expect(connect(lfo, osc2.module, "pitch")).toBe(true);
   expect(fm.onConnect).toHaveBeenCalledExactlyOnceWith(osc2.ports.pitch);
 
-  const [pitch1, , gate2] = cables.getConnections();
+  const [pitch1, pitch2, gate2] = cables.getConnections();
+  transport.updatePattern("osc-2", (pattern) => ({ ...pattern, muted: true }));
   cables.disconnect(pitch1.id);
-  expect(pitch.onDisconnect).toHaveBeenCalledExactlyOnceWith(osc1.ports.pitch);
-  expect(mute.onDisconnect).toHaveBeenCalledExactlyOnceWith(osc1.ports.knobGain);
+  expect(pitch1Signal.onDisconnect).toHaveBeenNthCalledWith(1, osc1.ports.pitch);
+  expect(knob1Signal.onDisconnect).toHaveBeenNthCalledWith(1, osc1.ports.knobGain);
+  expect(pitch1Signal.stop).toHaveBeenCalledOnce();
   cables.disconnect(gate2.id);
-  expect(gate.onDisconnect).toHaveBeenCalledExactlyOnceWith(osc2.ports.gate);
+  expect(gate2Signal.onDisconnect).toHaveBeenCalledExactlyOnceWith(osc2.ports.gate);
+  expect(transport.getSnapshot().tracks.find(({ id }) => id === "osc-2")?.pattern.muted).toBe(true);
   expect(fm.onDisconnect).not.toHaveBeenCalled();
   expect(osc2.ports.gate.value).toBe(1);
   expect(drone.ports.gate.value).toBe(0);
+  cables.disconnect(pitch2.id);
+  expect(patch("gate", osc2.module, "gate")).toBe(true);
+  expect(transport.getSnapshot().tracks.find(({ id }) => id === "osc-2")?.pattern.muted).toBe(
+    false,
+  );
   cables.clear();
   expect(drone.ports.gate.value).toBe(1);
+  expect(transport.getSnapshot().tracks).toEqual([]);
 });

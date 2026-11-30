@@ -49,7 +49,10 @@ type PatchPreparation =
 
 export function preparePatchLoad(patch: Patch, modules: Modules): PatchPreparation {
   const connections = patch.connections.filter(
-    ({ sourceId, destId }) => isKnownModule(modules, sourceId) && isKnownModule(modules, destId),
+    ({ sourceId, destId }) =>
+      (sourceId !== SEQUENCER_ID || patch.modules[SEQUENCER_ID]?.version === 2) &&
+      isKnownModule(modules, sourceId) &&
+      isKnownModule(modules, destId),
   );
   const required = new Set(Object.keys(patch.modules).filter((id) => isKnownModule(modules, id)));
   for (const { sourceId, destId } of connections) {

@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { AudioContextProvider } from "./context/AudioContextProvider";
+import { OSCILLATOR_IDS, oscillatorLabel } from "./audio/sequencerPattern";
 import { Oscillator } from "./components/modules/Oscillator";
 import { Sequencer } from "./components/modules/Sequencer";
 import { AudioOut } from "./components/modules/AudioOut";
@@ -22,10 +23,9 @@ const Synth = () => {
       <SpectrumAnalyzer />
       <Sequencer />
       <div className="flex flex-wrap justify-center gap-2">
-        <Oscillator id="osc-1" name="Oscillator 1" />
-        <Oscillator id="osc-2" name="Oscillator 2" />
-        <Oscillator id="osc-3" name="Oscillator 3" />
-        <Oscillator id="osc-4" name="Oscillator 4" />
+        {OSCILLATOR_IDS.map((id) => (
+          <Oscillator key={id} id={id} name={oscillatorLabel(id)} />
+        ))}
       </div>
       <div className="flex flex-wrap justify-center gap-2">
         <Filter id="filter-1" name="Filter 1" />
