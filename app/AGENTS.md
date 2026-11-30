@@ -19,7 +19,7 @@
 - **UI Components:** shadcn/ui (TypeScript, Dark Mode)
 - **UI Styles:** Tailwind 4 (CSS Variables, 'Zinc' palette)
 
-## Pi Extensions
+## Pi Extensions & MCP Servers
 
 - **@narumitw/pi-subagents:** Any usage of sub-agents must integrate with this extension api. [Read the Docs](https://pi.dev/packages/@narumitw/pi-subagents?name=pi-subagents)
 - MPC Server **figma-bridge**: This is used to gather provided design data from provided Figma files. If the Figma Bridge is disconnected, halt all work and notify the user before proceeding further.
