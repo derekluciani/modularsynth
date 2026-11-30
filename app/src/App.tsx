@@ -32,7 +32,7 @@ const Synth = () => {
         <Filter id="filter-2" name="Filter 2" />
         <Distortion id="distort" name="Distortion" />
         <Delay id="delay" name="Delay" />
-        <Random id="random" name="Random" />
+        <Random name="Random" />
       </div>
       <div className="flex flex-wrap justify-center gap-2">
         <LFO id="lfo-1" name="LFO 1" />

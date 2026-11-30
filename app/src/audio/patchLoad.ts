@@ -1,0 +1,70 @@
+import { DEFAULT_PATCH } from "./defaultPatch";
+import { allowsCable } from "./patching";
+import { SEQUENCER_ID } from "./sequencerPattern";
+import type { AudioModuleRegistryItem, Patch, SerializedConnection } from "./types";
+
+export const RANDOM_ID = "random";
+export const RANDOM_OUTPUT = "output";
+export const RANDOM_RATE = "rate";
+export const RANDOM_LEVEL = "level";
+
+type Modules = Record<string, AudioModuleRegistryItem>;
+
+export function getModule(modules: Modules, id: string) {
+  return Object.hasOwn(modules, id) ? modules[id] : undefined;
+}
+
+function isKnownModule(modules: Modules, id: string) {
+  // The default patch lists the fixed rack, except for the legacy-optional Sequencer.
+  return (
+    id === SEQUENCER_ID || Object.hasOwn(DEFAULT_PATCH.modules, id) || !!getModule(modules, id)
+  );
+}
+
+function usesRandomAudio(cable: SerializedConnection, modules: Modules) {
+  const { sourceId, sourceNode, destId, destInput } = cable;
+  const sourceModule = getModule(modules, sourceId);
+  const destModule = getModule(modules, destId);
+  if (
+    !sourceModule ||
+    !destModule ||
+    !allowsCable({ sourceModule, sourceNodeName: sourceNode, destModule, destInputName: destInput })
+  )
+    return false;
+
+  const hasOutput =
+    sourceId === RANDOM_ID
+      ? sourceNode === RANDOM_OUTPUT
+      : Object.hasOwn(sourceModule.outputs, sourceNode);
+  const hasInput =
+    destId === RANDOM_ID
+      ? destInput === RANDOM_RATE || destInput === RANDOM_LEVEL
+      : Object.hasOwn(destModule.inputs, destInput) || Object.hasOwn(destModule.params, destInput);
+  return hasOutput && hasInput;
+}
+
+type PatchPreparation =
+  | { kind: "waiting" }
+  | { kind: "prepared"; connections: SerializedConnection[]; needsRandomAudio: boolean };
+
+export function preparePatchLoad(patch: Patch, modules: Modules): PatchPreparation {
+  const connections = patch.connections.filter(
+    ({ sourceId, destId }) => isKnownModule(modules, sourceId) && isKnownModule(modules, destId),
+  );
+  const required = new Set(Object.keys(patch.modules).filter((id) => isKnownModule(modules, id)));
+  for (const { sourceId, destId } of connections) {
+    required.add(sourceId);
+    required.add(destId);
+  }
+  if ([...required].some((id) => !getModule(modules, id))) return { kind: "waiting" };
+
+  // Random registers its controls even before it has any live audio ports.
+  let needsRandomAudio = false;
+  const usableConnections = connections.filter((cable) => {
+    if (cable.sourceId !== RANDOM_ID && cable.destId !== RANDOM_ID) return true;
+    if (!usesRandomAudio(cable, modules)) return false;
+    needsRandomAudio = true;
+    return true;
+  });
+  return { kind: "prepared", connections: usableConnections, needsRandomAudio };
+}

@@ -47,11 +47,17 @@ export interface Patch {
   connections: SerializedConnection[];
 }
 
+export type RandomWorklet =
+  | { kind: "loading" }
+  | { kind: "failed" }
+  | { kind: "ready"; output: GainNode; rate: AudioParam };
+
 export interface AudioContextType {
   audioCtx: AudioContext | null;
   analyserNode: AnalyserNode | null;
   sequencer: ReturnType<typeof createSequencerTransport> | null;
-  isWorkletLoaded: boolean;
+  randomWorklet: RandomWorklet;
+  patchLoadMessage: string | null;
   modules: Record<string, AudioModuleRegistryItem>;
   connections: Connection[];
   registerModule: (id: string, data: AudioModuleRegistryItem) => void;
@@ -61,5 +67,5 @@ export interface AudioContextType {
   resetConnections: () => void;
   restoreDefaultPatch: () => void;
   resumeContext: () => Promise<void>;
-  loadPatch: (patch: Patch) => void;
+  loadPatch: (input: Patch | File) => void;
 }

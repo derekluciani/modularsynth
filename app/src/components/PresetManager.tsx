@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { useAudioContext } from "../context/AudioContext";
 import { defaultPresets } from "../data/presets";
 import type { Patch } from "../audio/types";
-import { parsePatch, parseSavedPatches } from "../audio/parsePatch";
+import { parseSavedPatches } from "../audio/parsePatch";
 import { SEQUENCER_ID } from "../audio/sequencerPattern";
 import { getLocalPreference, setLocalPreference } from "../lib/local-preferences";
 import { Button } from "./ui/button";
@@ -27,8 +27,8 @@ import { Label } from "./ui/label";
 import { Download, Upload, Save, FolderOpen, Trash2 } from "lucide-react";
 
 export const PresetManager: React.FC = () => {
-  const { modules, connections, loadPatch, resumeContext } = useAudioContext();
-  // Don't accept a preset or capture an import handler before the sequencer exists.
+  const { modules, connections, loadPatch, patchLoadMessage, resumeContext } = useAudioContext();
+  // Don't accept a preset before the sequencer exists.
   const canLoadPatch = Boolean(modules[SEQUENCER_ID]);
   const [presets, setPresets] = useState<Patch[]>(() => {
     try {
@@ -147,21 +147,7 @@ export const PresetManager: React.FC = () => {
     const file = event.target.files?.[0];
     if (!file) return;
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const content = reader.result;
-        const patch = typeof content === "string" ? parsePatch(JSON.parse(content)) : null;
-        if (!patch) throw new Error("Invalid patch format");
-        loadPatch(patch);
-      } catch (err) {
-        console.error(err);
-        alert(
-          "The file failed to load, please try again. If the problem persists, check for issues with the patch data.",
-        );
-      }
-    };
-    reader.readAsText(file);
+    loadPatch(file);
     // Reset input
     event.target.value = "";
   };
@@ -309,6 +295,12 @@ export const PresetManager: React.FC = () => {
         <Upload className="w-4 h-4" />
         Export
       </Button>
+      <div
+        role="status"
+        className={patchLoadMessage ? "basis-full text-xs text-zinc-300" : "sr-only"}
+      >
+        {patchLoadMessage}
+      </div>
     </div>
   );
 };
