@@ -10,11 +10,9 @@ function Slider({
   min = 0,
   max = 100,
   thumbLabel,
-  thumbDescriptionId,
   ...props
 }: React.ComponentProps<typeof SliderPrimitive.Root> & {
   thumbLabel?: string;
-  thumbDescriptionId?: string;
 }) {
   const _values = React.useMemo(
     () => (Array.isArray(value) ? value : Array.isArray(defaultValue) ? defaultValue : [min, max]),
@@ -51,7 +49,6 @@ function Slider({
         <SliderPrimitive.Thumb
           data-slot="slider-thumb"
           aria-label={thumbLabel}
-          aria-describedby={thumbDescriptionId}
           key={index}
           className="border-primary ring-ring/50 block size-3 shrink-0 rounded-full border bg-white shadow-sm transition-[color,box-shadow] hover:ring-4 focus-visible:ring-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-300 disabled:pointer-events-none disabled:opacity-50 cursor-pointer"
         />
