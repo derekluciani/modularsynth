@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useSyncExternalStore } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { Settings2 } from "lucide-react";
 import { AudioContextProvider } from "./context/AudioContextProvider";
 import { OSCILLATOR_IDS, oscillatorLabel } from "./audio/sequencerPattern";
@@ -20,8 +20,9 @@ import { MidiLearnProvider } from "./midi/MidiLearnProvider";
 import { Button } from "./components/ui/button";
 import { Drawer, DrawerTrigger } from "./components/ui/drawer";
 
-// A 380px drawer covers the app controls even with a gutter up to the main's 12px padding.
-const isAppCovered = () => document.documentElement.clientWidth <= 392;
+const PATCH_DRAWER_WIDTH = 380;
+// The drawer covers the app controls even with a gutter up to the main's 12px padding.
+const isAppCovered = () => document.documentElement.clientWidth <= PATCH_DRAWER_WIDTH + 12;
 function subscribeToAppCoverage(notify: () => void) {
   const viewport = new ResizeObserver(notify);
   viewport.observe(document.documentElement);
@@ -60,7 +61,44 @@ function App() {
   const [currentTheme, setCurrentTheme] = useState("stranger-things");
   const [patchBayOpen, setPatchBayOpen] = useState(false);
   const patchBayTrigger = useRef<HTMLButtonElement>(null);
+  const patchBayClose = useRef<HTMLButtonElement>(null);
+  const headerActions = useRef<HTMLDivElement>(null);
   const appCovered = useSyncExternalStore(subscribeToAppCoverage, isAppCovered);
+
+  useLayoutEffect(() => {
+    const actions = headerActions.current;
+    if (!patchBayOpen || appCovered || !actions) return;
+
+    // At intermediate widths, keep even partly visible actions usable. Only
+    // manage the header action strip, including the file input over Import.
+    const controls = actions.querySelectorAll<HTMLElement>('button, input[type="file"]');
+    const drawerInert = new Set<HTMLElement>();
+    const update = () => {
+      const right = document.documentElement.clientWidth;
+      const left = right - PATCH_DRAWER_WIDTH;
+      const focused = document.activeElement;
+      for (const control of controls) {
+        const bounds = control.getBoundingClientRect();
+        const covered = bounds.width > 0 && bounds.left >= left && bounds.right <= right;
+        if (covered && !control.inert) {
+          if (control === focused) patchBayClose.current?.focus({ preventScroll: true });
+          control.inert = true;
+          drawerInert.add(control);
+        } else if (!covered && drawerInert.delete(control)) {
+          control.inert = false;
+        }
+      }
+    };
+    const observer = new ResizeObserver(update);
+    observer.observe(document.documentElement);
+    observer.observe(actions);
+    for (const control of controls) observer.observe(control);
+    update();
+    return () => {
+      observer.disconnect();
+      for (const control of drawerInert) control.inert = false;
+    };
+  }, [appCovered, patchBayOpen]);
 
   useEffect(() => {
     // Remove all known themes
@@ -85,6 +123,7 @@ function App() {
                 <span className="text-md font-serif text-zinc-500">v2.7</span>
               </div>
               <MidiControls
+                actionsRef={headerActions}
                 trailingAction={
                   <DrawerTrigger asChild>
                     <Button
@@ -119,7 +158,12 @@ function App() {
               <ThemeSelector currentTheme={currentTheme} onThemeChange={setCurrentTheme} />
             </footer>
           </main>
-          <PatchBay triggerRef={patchBayTrigger} appCovered={appCovered} />
+          <PatchBay
+            triggerRef={patchBayTrigger}
+            closeRef={patchBayClose}
+            appCovered={appCovered}
+            maxWidth={PATCH_DRAWER_WIDTH}
+          />
         </Drawer>
       </MidiLearnProvider>
     </AudioContextProvider>

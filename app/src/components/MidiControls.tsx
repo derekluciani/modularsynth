@@ -7,6 +7,7 @@ import {
   useState,
   useSyncExternalStore,
   type ReactNode,
+  type Ref,
 } from "react";
 import { KeyboardMusic } from "lucide-react";
 import { useMidiLearn } from "../midi/MidiLearnContext";
@@ -96,9 +97,11 @@ function describeInput(state: ReturnType<MidiInputs["getSnapshot"]>) {
 }
 
 export function MidiControls({
+  actionsRef,
   children,
   trailingAction,
 }: {
+  actionsRef: Ref<HTMLDivElement>;
   children: ReactNode;
   trailingAction: ReactNode;
 }) {
@@ -239,7 +242,7 @@ export function MidiControls({
 
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2">
+      <div ref={actionsRef} className="flex flex-wrap items-center gap-2">
         {children}
         <Button
           ref={headerButton}

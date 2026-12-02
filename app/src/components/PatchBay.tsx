@@ -35,13 +35,17 @@ const sourceLabel = (id: string, port: string) =>
 
 export function PatchBay({
   triggerRef,
+  closeRef,
   appCovered,
+  maxWidth,
 }: {
   triggerRef: RefObject<HTMLButtonElement | null>;
+  closeRef: RefObject<HTMLButtonElement | null>;
   appCovered: boolean;
+  maxWidth: number;
 }) {
   const { modules, connections, connect, disconnect } = useAudioContext();
-  const closeButton = useRef<HTMLButtonElement>(null);
+  const body = useRef<HTMLDivElement>(null);
   const sourceTrigger = useRef<HTMLButtonElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
 
@@ -178,11 +182,9 @@ export function PatchBay({
   return (
     <DrawerContent
       loopFocus={appCovered}
-      className="w-full max-w-[380px] border-zinc-800 bg-zinc-950 text-zinc-100 shadow-lg"
-      onOpenAutoFocus={(event) => {
-        event.preventDefault();
-        closeButton.current?.focus({ preventScroll: true });
-      }}
+      initialFocusRef={closeRef}
+      className="w-full border-zinc-800 bg-zinc-950 text-zinc-100 shadow-lg"
+      style={{ maxWidth }}
       onCloseAutoFocus={(event) => {
         event.preventDefault();
         triggerRef.current?.focus({ preventScroll: true });
@@ -191,10 +193,14 @@ export function PatchBay({
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-zinc-800 p-4">
         <DrawerTitle className="text-lg font-semibold">Connect modules</DrawerTitle>
         <DrawerClose asChild>
-          <PanelCloseButton ref={closeButton} aria-label="Close Connect modules" />
+          <PanelCloseButton ref={closeRef} aria-label="Close Connect modules" />
         </DrawerClose>
       </div>
-      <div className="min-h-0 space-y-6 overflow-y-auto overscroll-contain p-4">
+      <div
+        ref={body}
+        data-slot="patch-bay-body"
+        className="min-h-0 space-y-6 overflow-y-auto overscroll-contain p-4"
+      >
         {/* New Connection Controls */}
         <div className="grid gap-4">
           <div className="flex flex-col">
@@ -336,7 +342,20 @@ export function PatchBay({
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             const target = addButton.current?.disabled ? sourceTrigger.current : addButton.current;
-            target?.focus({ preventScroll: true });
+            const scroller = body.current;
+            if (!target || !scroller) return;
+
+            // Confirmation moves focus above Add Patch. Reveal the focused
+            // control (and its ring) without scrolling any outer container.
+            const clip = scroller.getBoundingClientRect();
+            const bounds = target.getBoundingClientRect();
+            const focusMargin = 4;
+            if (bounds.top < clip.top + focusMargin) {
+              scroller.scrollTop += bounds.top - clip.top - focusMargin;
+            } else if (bounds.bottom > clip.bottom - focusMargin) {
+              scroller.scrollTop += bounds.bottom - clip.bottom + focusMargin;
+            }
+            target.focus({ preventScroll: true });
           }}
         >
           <AlertDialogHeader>

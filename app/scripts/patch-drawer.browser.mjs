@@ -169,6 +169,123 @@ try {
   console.log(
     "PASS viewport geometry, overflow, clickable trigger and visible Tab focus at 320, 380 and 390px",
   );
+
+  const adaptive = await browser.newPage({
+    viewport: { width: 1024, height: 650 },
+    reducedMotion: "reduce",
+  });
+  adaptive.setDefaultTimeout(5000);
+  await adaptive.goto(url);
+  const actions = adaptive.locator("header").first();
+  const save = button(actions, "Save");
+  const exportButton = actions.getByRole("button", {
+    name: "Export",
+    exact: true,
+    includeHidden: true,
+  });
+  const importInput = actions.locator('input[type="file"]');
+  const importButton = button(actions, "Import");
+  const knob = adaptive.getByRole("slider", { name: "Oscillator 1 Level", exact: true });
+  // MIDI is covered at 1024px, but this inert state does not belong to the drawer.
+  await button(actions, "MIDI").evaluate((element) => (element.inert = true));
+  await trigger(adaptive).click();
+  const panelBox = await drawer(adaptive).boundingBox();
+  const saveBox = await save.boundingBox();
+  const exportBox = await exportButton.boundingBox();
+  assert(saveBox.x + saveBox.width < panelBox.x && exportBox.x >= panelBox.x);
+  await save.focus();
+  await adaptive.keyboard.press("Tab");
+  await focused(adaptive, importInput);
+  await adaptive.keyboard.press("Tab");
+  await focused(adaptive, importButton);
+  await adaptive.keyboard.press("Tab");
+  assert.equal(await exportButton.and(adaptive.locator(":focus")).count(), 0);
+  assert.equal(await exportButton.getAttribute("inert"), "");
+  let downloads = 0;
+  adaptive.on("download", () => downloads++);
+  await adaptive.keyboard.press("Enter");
+  assert(await drawer(adaptive).isVisible());
+  assert.equal(downloads, 0, "covered Export must not download");
+
+  await adaptive.setViewportSize({ width: 1920, height: 650 });
+  await exportButton.and(adaptive.locator(":not([inert])")).waitFor();
+  await exportButton.focus();
+  await adaptive.setViewportSize({ width: 1024, height: 650 });
+  await focused(adaptive, close(adaptive));
+  await adaptive.keyboard.press("Escape");
+  await focused(adaptive, trigger(adaptive));
+  assert.equal(await actions.locator("button[inert]").textContent(), "MIDI");
+  await save.focus();
+  for (let i = 0; i < 3; i++) await adaptive.keyboard.press("Tab");
+  await focused(adaptive, exportButton);
+  await Promise.all([adaptive.waitForEvent("download"), adaptive.keyboard.press("Enter")]);
+  assert.equal(downloads, 1, "Export must work again with the drawer closed");
+  console.log("PASS 1024x650 Save → Tab skips covered Export; resize and close restore access");
+
+  await adaptive.setViewportSize({ width: 390, height: 650 });
+  await trigger(adaptive).click();
+  const adaptiveSource = drawer(adaptive).getByRole("combobox", { name: "Source" });
+  await adaptiveSource.focus();
+  await adaptive.mouse.click(5, 100);
+  await focused(adaptive, adaptiveSource);
+  await adaptive.keyboard.press("Escape");
+  await focused(adaptive, trigger(adaptive));
+  assert.equal(await drawer(adaptive).count(), 0);
+
+  await adaptive.setViewportSize({ width: 1920, height: 650 });
+  await trigger(adaptive).click();
+  await knob.click();
+  await focused(adaptive, knob);
+  await adaptive.keyboard.press("Escape");
+  assert(await drawer(adaptive).isVisible(), "Escape on the wide knob must leave the drawer open");
+  await adaptive.setViewportSize({ width: 390, height: 650 });
+  await focused(adaptive, close(adaptive));
+  await adaptiveSource.press("Space");
+  await adaptive.getByRole("listbox").waitFor();
+  await adaptive.keyboard.press("Escape");
+  await focused(adaptive, adaptiveSource);
+  assert(await drawer(adaptive).isVisible(), "Select handles Escape before the narrow drawer");
+  await adaptive.keyboard.press("Escape");
+  await focused(adaptive, trigger(adaptive));
+  assert.equal(await drawer(adaptive).count(), 0);
+  console.log(
+    "PASS 390px gutter retains focus and Escape; wide knob → 390px restores drawer focus",
+  );
+
+  await adaptive.setViewportSize({ width: 380, height: 230 });
+  await adaptive.evaluate(() => window.scrollTo(0, 0));
+  await trigger(adaptive).click();
+  await select(adaptive, "Source", "osc-1");
+  await select(adaptive, "Destination", "amp");
+  const adaptiveAdd = button(drawer(adaptive), "Add Patch");
+  const adaptiveWarning = adaptive.getByRole("alertdialog", { name: "Warning" });
+  await adaptive.evaluate(() => window.scrollTo(0, 120));
+  const pageScrollBeforeWarning = await adaptive.evaluate(() => window.scrollY);
+  await adaptiveAdd.click();
+  await focused(adaptive, button(adaptiveWarning, "Cancel"));
+  await adaptive.keyboard.press("Escape");
+  await focused(adaptive, adaptiveAdd);
+  assert(await drawer(adaptive).isVisible(), "Warning handles Escape before the narrow drawer");
+  await adaptiveAdd.click();
+  await focused(adaptive, button(adaptiveWarning, "Cancel"));
+  const body = adaptive.locator('[data-slot="patch-bay-body"]');
+  const bodyScrollBeforeConfirm = await body.evaluate((element) => element.scrollTop);
+  const bodyBox = await body.boundingBox();
+  assert(
+    (await body.locator("#patch-source").boundingBox()).y < bodyBox.y,
+    "opening the warning at 380x230 must leave Source clipped",
+  );
+  await button(adaptiveWarning, "Add Patch").click();
+  await focused(adaptive, adaptiveSource);
+  await button(drawer(adaptive), "Remove cable from osc-1 to amp input").waitFor();
+  const sourceBox = await adaptiveSource.boundingBox();
+  assert(sourceBox.y >= bodyBox.y && sourceBox.y + sourceBox.height <= bodyBox.y + bodyBox.height);
+  assert((await body.evaluate((element) => element.scrollTop)) < bodyScrollBeforeConfirm);
+  assert.equal(await adaptive.evaluate(() => window.scrollY), pageScrollBeforeWarning);
+  console.log(
+    "PASS 380x230 osc-1 → amp confirm focuses visible Source; only the drawer body scrolls",
+  );
+  await adaptive.close();
 } finally {
   await browser.close();
 }

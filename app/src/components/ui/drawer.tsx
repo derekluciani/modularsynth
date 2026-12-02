@@ -1,4 +1,4 @@
-import { useRef, type ComponentProps } from "react";
+import { useLayoutEffect, useRef, type ComponentProps, type RefObject } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { cn } from "@/lib/utils";
 
@@ -22,11 +22,18 @@ function DrawerTitle(props: ComponentProps<typeof DialogPrimitive.Title>) {
 
 type DrawerContentProps = Pick<
   ComponentProps<typeof DialogPrimitive.Content>,
-  "children" | "className" | "onOpenAutoFocus" | "onCloseAutoFocus"
-> & { loopFocus: boolean };
+  "children" | "className" | "style" | "onCloseAutoFocus"
+> & { loopFocus: boolean; initialFocusRef: RefObject<HTMLElement | null> };
 
-function DrawerContent({ className, loopFocus, ...props }: DrawerContentProps) {
+function DrawerContent({ className, loopFocus, initialFocusRef, ...props }: DrawerContentProps) {
   const isActive = useRef(false);
+
+  useLayoutEffect(() => {
+    // Resizing can make a previously focused synth control inert.
+    if (loopFocus && (!isActive.current || document.activeElement === document.body)) {
+      initialFocusRef.current?.focus({ preventScroll: true });
+    }
+  }, [initialFocusRef, loopFocus]);
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Content
@@ -38,16 +45,32 @@ function DrawerContent({ className, loopFocus, ...props }: DrawerContentProps) {
         aria-describedby={undefined}
         aria-modal={loopFocus || undefined}
         {...props}
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          initialFocusRef.current?.focus({ preventScroll: true });
+        }}
         onFocusCapture={() => (isActive.current = true)}
         onPointerDownCapture={() => (isActive.current = true)}
         onInteractOutside={(event) => {
-          isActive.current = false;
           event.preventDefault();
+          if (!loopFocus) {
+            isActive.current = false;
+            return;
+          }
+
+          // A narrow gutter has no usable controls. Don't let a gutter click
+          // blur the drawer, and recover focus if it was already lost.
+          const { originalEvent } = event.detail;
+          if (originalEvent.type !== "pointerdown") return;
+          originalEvent.preventDefault();
+          if (document.activeElement === document.body) {
+            initialFocusRef.current?.focus({ preventScroll: true });
+          }
         }}
         onEscapeKeyDown={(event) => {
-          // Radix dispatches Escape to the top layer, but the user may have
-          // moved on to an uncovered part of the synth.
-          if (!isActive.current) event.preventDefault();
+          // Radix sends Escape to the top layer. When the synth is usable,
+          // Escape on an uncovered control should not dismiss the drawer.
+          if (!loopFocus && !isActive.current) event.preventDefault();
         }}
         onKeyDownCapture={(event) => {
           // Radix Dialog loops Tab even in nonmodal mode. Keep native Tab
