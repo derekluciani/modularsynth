@@ -1,6 +1,20 @@
-import { useLayoutEffect, useRef, type ComponentProps, type RefObject } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  useSyncExternalStore,
+  type ComponentProps,
+  type RefObject,
+} from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { cn } from "@/lib/utils";
+
+const reducedMotionQuery = "(prefers-reduced-motion: reduce)";
+const prefersReducedMotion = () => window.matchMedia(reducedMotionQuery).matches;
+function subscribeToReducedMotion(notify: () => void) {
+  const preference = window.matchMedia(reducedMotionQuery);
+  preference.addEventListener("change", notify);
+  return () => preference.removeEventListener("change", notify);
+}
 
 // Adapt the shadcn Drawer to Radix directly: Vaul 1.1.2 leaves its underlying
 // Radix Dialog modal even when the Drawer is configured as nonmodal.
@@ -40,6 +54,7 @@ function DrawerContent({
 }: DrawerContentProps) {
   const isActive = useRef(false);
   const wasOpen = useRef(false);
+  const reducedMotion = useSyncExternalStore(subscribeToReducedMotion, prefersReducedMotion);
 
   useLayoutEffect(() => {
     // Presence can keep the drawer mounted through a close and reopen. Move
@@ -57,6 +72,10 @@ function DrawerContent({
     }
     wasOpen.current = open;
   }, [initialFocusRef, loopFocus, open, returnFocusRef]);
+
+  // The media query can cancel the exit animation before Presence unmounts it.
+  if (!open && reducedMotion) return null;
+
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Content

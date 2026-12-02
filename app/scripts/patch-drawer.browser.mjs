@@ -285,8 +285,27 @@ try {
   await panel.waitFor({ state: "detached" });
   await nextFocus.waitForElementState("stable");
   assert(await nextFocus.evaluate((element) => element === document.activeElement));
-  await motion.close();
   console.log("PASS mirrored 200 ms slide, inert exit, rapid reopen and focus restoration");
+
+  await trigger(motion).press("Enter");
+  await focused(motion, close(motion));
+  await finishSlide();
+  await motion.keyboard.press("Escape");
+  await focused(motion, trigger(motion));
+  assert.equal(
+    await panel.evaluate((element) => {
+      const [slide] = element.getAnimations();
+      slide.currentTime = 100;
+      return element.getBoundingClientRect().x;
+    }),
+    exit.samples[2][0],
+    "the drawer must be midway through exit before changing the motion preference",
+  );
+  await motion.emulateMedia({ reducedMotion: "reduce" });
+  await panel.waitFor({ state: "detached" });
+  await focused(motion, trigger(motion));
+  await motion.close();
+  console.log("PASS switching to reduced motion mid-exit unmounts the drawer without losing focus");
 
   const adaptive = await browser.newPage({
     viewport: { width: 1024, height: 650 },
