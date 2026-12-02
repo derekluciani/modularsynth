@@ -9,7 +9,7 @@ const browser = await chromium.launch({
 });
 
 async function withHeldWorklet(test, failure) {
-  const page = await browser.newPage();
+  const page = await browser.newPage({ viewport: { width: 1920, height: 900 } });
   page.setDefaultTimeout(5000);
   try {
     await page.addInitScript((failure) => {
@@ -96,6 +96,9 @@ async function importPatch(page, patch, filename = "test-patch.json") {
   });
 }
 
+const openPatchBay = (page) =>
+  page.getByRole("button", { name: "Connect modules", exact: true }).click();
+
 async function waitForRandomRegistration(page) {
   await page.getByRole("combobox", { name: "Source", exact: true }).click();
   await page.getByRole("option", { name: "random", exact: true }).waitFor();
@@ -118,6 +121,7 @@ try {
     .getByText("Processor loading…", { exact: true })
     .waitFor({ state: "hidden" });
   assert.equal(await startup.evaluate(() => window.startupContext.state), "suspended");
+  await openPatchBay(startup);
   await waitForRandomRegistration(startup);
   await startup.close();
   console.log("PASS normal startup registers Random without requiring audio playback");
@@ -126,6 +130,7 @@ try {
     await page.goto(url);
     await randomCard(page).getByText("Processor loading…", { exact: true }).waitFor();
     await load(page, "Melody + Drone");
+    await openPatchBay(page);
     await sequenceGate(page).waitFor();
     await play(page).click();
     await sequencer(page).locator('[aria-current="step"]').waitFor();
@@ -176,6 +181,7 @@ try {
         connection("sequencer", "gate", "random", "rate"),
       ],
     });
+    await openPatchBay(page);
     await sequenceGate(page).waitFor();
     await randomValue(page, "1.70 Hz").waitFor();
     assert.equal(await waiting(page).count(), 0);
@@ -217,6 +223,7 @@ try {
     await page.getByRole("status").filter({ hasText: "Reading patch file" }).waitFor();
 
     await release();
+    await openPatchBay(page);
     await waitForRandomRegistration(page);
     assert.equal(
       await randomPitch(page).count(),
@@ -245,6 +252,7 @@ try {
     await withHeldWorklet(async (page, release) => {
       await page.goto(url);
       await load(page, "Melody + Drone");
+      await openPatchBay(page);
       await sequenceGate(page).waitFor();
       await play(page).click();
       await sequencer(page).locator('[aria-current="step"]').waitFor();

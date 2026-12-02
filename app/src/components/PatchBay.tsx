@@ -1,8 +1,9 @@
-import React, { useState } from "react";
+import { useRef, useState, type RefObject } from "react";
 import { useAudioContext } from "../context/AudioContext";
 import { allowsCable, SEQUENCE_INPUTS, SEQUENCE_OUTPUTS } from "../audio/patching";
 import { SEQUENCER_ID } from "../audio/sequencerPattern";
-import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
+import { DrawerClose, DrawerContent, DrawerTitle } from "./ui/drawer";
+import { PanelCloseButton } from "./ui/panel-close-button";
 import {
   Select,
   SelectContent,
@@ -32,8 +33,17 @@ const sourceLabel = (id: string, port: string) =>
     ? `Sequencer → ${sequenceOutputs.find(([name]) => name === port)?.[1] ?? port}`
     : id;
 
-export const PatchBay: React.FC = () => {
+export function PatchBay({
+  triggerRef,
+  appCovered,
+}: {
+  triggerRef: RefObject<HTMLButtonElement | null>;
+  appCovered: boolean;
+}) {
   const { modules, connections, connect, disconnect } = useAudioContext();
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const sourceTrigger = useRef<HTMLButtonElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
 
   const [selectedSourceId, setSelectedSourceId] = useState<string>("");
   const [selectedDestId, setSelectedDestId] = useState<string>("");
@@ -140,22 +150,16 @@ export const PatchBay: React.FC = () => {
     }
 
     // Safe connection
-    connect(sourceId, sourceNode, selectedDestId, selectedDestInput);
-    resetSelection();
+    if (connect(sourceId, sourceNode, selectedDestId, selectedDestInput)) resetSelection();
   };
 
   const confirmConnection = () => {
     if (pendingConnection) {
-      connect(
-        pendingConnection.sourceId,
-        pendingConnection.sourceNode,
-        pendingConnection.destId,
-        pendingConnection.destInput,
-      );
-      setPendingConnection(null);
+      const { sourceId, sourceNode, destId, destInput } = pendingConnection;
+      if (connect(sourceId, sourceNode, destId, destInput)) resetSelection();
     }
+    setPendingConnection(null);
     setIsAlertOpen(false);
-    resetSelection();
   };
 
   const cancelConnection = () => {
@@ -172,13 +176,27 @@ export const PatchBay: React.FC = () => {
   const isSelfPatch = selectedDestId !== "" && selectedSourceId.split(":")[0] === selectedDestId;
 
   return (
-    <Card className="grow max-w-2xl bg-zinc-950 border-zinc-800 shadow-lg gap-1">
-      <CardHeader className="border-zinc-800 pb-4 gap-0">
-        <CardTitle className="text-lg text-zinc-100">Connect modules</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-6">
+    <DrawerContent
+      loopFocus={appCovered}
+      className="w-full max-w-[380px] border-zinc-800 bg-zinc-950 text-zinc-100 shadow-lg"
+      onOpenAutoFocus={(event) => {
+        event.preventDefault();
+        closeButton.current?.focus({ preventScroll: true });
+      }}
+      onCloseAutoFocus={(event) => {
+        event.preventDefault();
+        triggerRef.current?.focus({ preventScroll: true });
+      }}
+    >
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-zinc-800 p-4">
+        <DrawerTitle className="text-lg font-semibold">Connect modules</DrawerTitle>
+        <DrawerClose asChild>
+          <PanelCloseButton ref={closeButton} aria-label="Close Connect modules" />
+        </DrawerClose>
+      </div>
+      <div className="min-h-0 space-y-6 overflow-y-auto overscroll-contain p-4">
         {/* New Connection Controls */}
-        <div className="grid grid-cols-1 md:grid-cols-[1fr_1fr_auto] gap-4 items-end">
+        <div className="grid gap-4">
           <div className="flex flex-col">
             <label htmlFor="patch-source" className="text-xs font-medium text-zinc-400 mb-2">
               Source
@@ -195,11 +213,12 @@ export const PatchBay: React.FC = () => {
             >
               <SelectTrigger
                 id="patch-source"
-                className="w-full bg-zinc-950 border-zinc-800 text-zinc-200"
+                ref={sourceTrigger}
+                className="w-full min-w-0 bg-zinc-950 border-zinc-800 text-zinc-200 focus-visible:ring-zinc-500"
               >
                 <SelectValue placeholder="Select..." />
               </SelectTrigger>
-              <SelectContent className="bg-zinc-950 border-zinc-800 text-zinc-200 max-h-100">
+              <SelectContent className="bg-zinc-950 border-zinc-800 text-zinc-200 max-h-[min(25rem,var(--radix-select-content-available-height))]">
                 {sourceOptions.map((opt) => (
                   <SelectItem key={`${opt.id}:${opt.node}`} value={`${opt.id}:${opt.node}`}>
                     {opt.label}
@@ -223,11 +242,11 @@ export const PatchBay: React.FC = () => {
             >
               <SelectTrigger
                 id="patch-destination"
-                className="w-full bg-zinc-950 border-zinc-800 text-zinc-200"
+                className="w-full min-w-0 bg-zinc-950 border-zinc-800 text-zinc-200 focus-visible:ring-zinc-500"
               >
                 <SelectValue placeholder="Select..." />
               </SelectTrigger>
-              <SelectContent className="bg-zinc-950 border-zinc-800 text-zinc-200 max-h-100">
+              <SelectContent className="bg-zinc-950 border-zinc-800 text-zinc-200 max-h-[min(25rem,var(--radix-select-content-available-height))]">
                 {destInputs.length > 0 && (
                   <SelectGroup>
                     <SelectLabel>Module</SelectLabel>
@@ -253,6 +272,7 @@ export const PatchBay: React.FC = () => {
           </div>
 
           <Button
+            ref={addButton}
             onClick={handleConnect}
             disabled={!selectedSourceId || !selectedDestId || !hasDestination || isSelfPatch}
             className="bg-zinc-100 text-zinc-900 hover:bg-zinc-200"
@@ -279,9 +299,9 @@ export const PatchBay: React.FC = () => {
               {connections.map((conn) => (
                 <div
                   key={conn.id}
-                  className="flex items-center justify-between p-3 rounded bg-zinc-950 border border-zinc-700/50 group transition-colors"
+                  className="flex items-center justify-between gap-2 p-3 rounded bg-zinc-950 border border-zinc-700/50 group transition-colors"
                 >
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                  <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs wrap-anywhere">
                     <span className="text-zinc-300 font-mono">
                       {sourceLabel(conn.sourceModuleId, conn.sourceNodeName)}
                     </span>
@@ -299,7 +319,7 @@ export const PatchBay: React.FC = () => {
                     size="icon"
                     aria-label={`Remove cable from ${sourceLabel(conn.sourceModuleId, conn.sourceNodeName)} to ${conn.destModuleId} ${conn.destInputName}`}
                     onClick={() => disconnect(conn.id)}
-                    className="h-6 w-6 text-zinc-500 hover:text-red-400 hover:bg-zinc-700/50"
+                    className="h-6 w-6 text-zinc-500 hover:text-red-400 hover:bg-zinc-700/50 focus-visible:ring-zinc-500"
                   >
                     <Trash2 className="h-3 w-3" />
                   </Button>
@@ -308,10 +328,17 @@ export const PatchBay: React.FC = () => {
             </div>
           )}
         </div>
-      </CardContent>
+      </div>
 
-      <AlertDialog open={isAlertOpen} onOpenChange={setIsAlertOpen}>
-        <AlertDialogContent className="bg-zinc-900 border-zinc-800 text-zinc-100">
+      <AlertDialog open={isAlertOpen} onOpenChange={(open) => !open && cancelConnection()}>
+        <AlertDialogContent
+          className="max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain bg-zinc-900 border-zinc-800 text-zinc-100"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            const target = addButton.current?.disabled ? sourceTrigger.current : addButton.current;
+            target?.focus({ preventScroll: true });
+          }}
+        >
           <AlertDialogHeader>
             <AlertDialogTitle className="text-zinc-100">{alertContent.title}</AlertDialogTitle>
             <AlertDialogDescription className="text-zinc-400">
@@ -334,6 +361,6 @@ export const PatchBay: React.FC = () => {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </Card>
+    </DrawerContent>
   );
-};
+}

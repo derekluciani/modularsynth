@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useSyncExternalStore } from "react";
+import { Settings2 } from "lucide-react";
 import { AudioContextProvider } from "./context/AudioContextProvider";
 import { OSCILLATOR_IDS, oscillatorLabel } from "./audio/sequencerPattern";
 import { Oscillator } from "./components/modules/Oscillator";
@@ -16,6 +17,16 @@ import { PresetManager } from "./components/PresetManager";
 import { ThemeSelector } from "./components/ThemeSelector";
 import { MidiControls } from "./components/MidiControls";
 import { MidiLearnProvider } from "./midi/MidiLearnProvider";
+import { Button } from "./components/ui/button";
+import { Drawer, DrawerTrigger } from "./components/ui/drawer";
+
+// A 380px drawer covers the app controls even with a gutter up to the main's 12px padding.
+const isAppCovered = () => document.documentElement.clientWidth <= 392;
+function subscribeToAppCoverage(notify: () => void) {
+  const viewport = new ResizeObserver(notify);
+  viewport.observe(document.documentElement);
+  return () => viewport.disconnect();
+}
 
 const Synth = () => {
   return (
@@ -41,16 +52,15 @@ const Synth = () => {
         <Amp id="amp" name="Amp" />
         <AudioOut id="speaker" />
       </div>
-      {/* Patch Bay */}
-      <div className="flex flex-wrap justify-center gap-4 mt-12">
-        <PatchBay />
-      </div>
     </div>
   );
 };
 
 function App() {
   const [currentTheme, setCurrentTheme] = useState("stranger-things");
+  const [patchBayOpen, setPatchBayOpen] = useState(false);
+  const patchBayTrigger = useRef<HTMLButtonElement>(null);
+  const appCovered = useSyncExternalStore(subscribeToAppCoverage, isAppCovered);
 
   useEffect(() => {
     // Remove all known themes
@@ -62,35 +72,55 @@ function App() {
   return (
     <AudioContextProvider>
       <MidiLearnProvider>
-        <main className="min-h-screen max-w-6xl mx-auto p-3 sm:p-6 transition-colors duration-300">
-          <header className="flex flex-wrap justify-between items-baseline gap-4 mb-12">
-            <div className="flex flex-wrap items-baseline gap-2 sm:gap-4">
-              <h1 className="text-zinc-100 text-3xl font-bold tracking-tight">
-                Modular Synthesizer
-              </h1>
-              <span className="text-md font-serif text-zinc-500">v2.7</span>
-            </div>
-            <MidiControls>
-              <PresetManager />
-            </MidiControls>
-          </header>
-          <Synth />
-          <footer className="flex flex-wrap justify-center items-center gap-6 font-light text-zinc-600 text-xs mt-9 mb-4">
-            <div>
-              Created by{" "}
-              <a
-                href="https://github.com/derekluciani/modularsynth"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="underline text-zinc-600 hover:text-zinc-700"
+        <Drawer open={patchBayOpen} onOpenChange={setPatchBayOpen}>
+          <main
+            inert={patchBayOpen && appCovered}
+            className="isolate min-h-screen max-w-6xl mx-auto p-3 sm:p-6 transition-colors duration-300"
+          >
+            <header className="flex flex-wrap justify-between items-baseline gap-4 mb-12">
+              <div className="flex flex-wrap items-baseline gap-2 sm:gap-4">
+                <h1 className="text-zinc-100 text-3xl font-bold tracking-tight">
+                  Modular Synthesizer
+                </h1>
+                <span className="text-md font-serif text-zinc-500">v2.7</span>
+              </div>
+              <MidiControls
+                trailingAction={
+                  <DrawerTrigger asChild>
+                    <Button
+                      ref={patchBayTrigger}
+                      variant="outline"
+                      size="sm"
+                      className="relative z-50 bg-zinc-900 text-zinc-100 hover:bg-zinc-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-300"
+                    >
+                      <Settings2 aria-hidden="true" />
+                      Connect modules
+                    </Button>
+                  </DrawerTrigger>
+                }
               >
-                derekluciani
-              </a>{" "}
-              with agentic LLMs
-            </div>
-            <ThemeSelector currentTheme={currentTheme} onThemeChange={setCurrentTheme} />
-          </footer>
-        </main>
+                <PresetManager />
+              </MidiControls>
+            </header>
+            <Synth />
+            <footer className="flex flex-wrap justify-center items-center gap-6 font-light text-zinc-600 text-xs mt-9 mb-4">
+              <div>
+                Created by{" "}
+                <a
+                  href="https://github.com/derekluciani/modularsynth"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline text-zinc-600 hover:text-zinc-700"
+                >
+                  derekluciani
+                </a>{" "}
+                with agentic LLMs
+              </div>
+              <ThemeSelector currentTheme={currentTheme} onThemeChange={setCurrentTheme} />
+            </footer>
+          </main>
+          <PatchBay triggerRef={patchBayTrigger} appCovered={appCovered} />
+        </Drawer>
       </MidiLearnProvider>
     </AudioContextProvider>
   );

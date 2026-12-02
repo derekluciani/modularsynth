@@ -8,11 +8,13 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
+import { KeyboardMusic } from "lucide-react";
 import { useMidiLearn } from "../midi/MidiLearnContext";
 import { MidiInputs } from "../midi/midi-inputs";
 import { targetName, type Target, type TargetId } from "../midi/parameter";
 import type { CcSource } from "../midi/cc";
 import { Button } from "./ui/button";
+import { PanelCloseButton } from "./ui/panel-close-button";
 import { Label } from "./ui/label";
 import {
   Select,
@@ -93,7 +95,13 @@ function describeInput(state: ReturnType<MidiInputs["getSnapshot"]>) {
   }
 }
 
-export function MidiControls({ children }: { children: ReactNode }) {
+export function MidiControls({
+  children,
+  trailingAction,
+}: {
+  children: ReactNode;
+  trailingAction: ReactNode;
+}) {
   const model = useMidiLearn();
   const panelId = useId();
   const inputId = useId();
@@ -252,8 +260,10 @@ export function MidiControls({ children }: { children: ReactNode }) {
             if (!ready) void inputs.enable();
           }}
         >
+          <KeyboardMusic aria-hidden="true" />
           MIDI
         </Button>
+        {trailingAction}
       </div>
       <p role="status" className="sr-only">
         {inputStatus} {open && learnStatus} {open && storageStatus}
@@ -265,15 +275,7 @@ export function MidiControls({ children }: { children: ReactNode }) {
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-semibold">MIDI Learn</h2>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className={buttonStyle}
-            onClick={closePanel}
-          >
-            Close<span className="sr-only"> MIDI panel</span>
-          </Button>
+          <PanelCloseButton aria-label="Close MIDI Learn" onClick={closePanel} />
         </div>
         <p id={statusId} className="wrap-anywhere text-zinc-300">
           {inputState.kind === "requesting" ? "Waiting for MIDI permission…" : inputStatus}

@@ -31,6 +31,16 @@ vp test --run
 vp run build
 ```
 
+## Connect modules drawer regression (#46)
+
+With the app running and a Playwright installation that has Chromium available, run from `app/`:
+
+```sh
+node scripts/patch-drawer.browser.mjs /path/to/playwright/index.mjs http://localhost:5173/
+```
+
+The script checks responsive layout, nonmodal interaction, focus and Escape ordering, patching, and MIDI Learn state. Use the URL printed by the dev server.
+
 ## Sequencer audio regression (#39)
 
 Run `vp run dev` and paste this in the Chromium DevTools console on the app page. It uses `OfflineAudioContext` to check independent Pitch/Gate routing, gate length and rests, Mute and Solo, effect tails, the unpatched drone, and manual pitch restoration after unplugging. It throws on failure.

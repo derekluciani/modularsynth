@@ -7,7 +7,7 @@ const { chromium } = await import(playwright ?? "playwright");
 const browser = await chromium.launch();
 
 async function withHeldRestore(test) {
-  const page = await browser.newPage();
+  const page = await browser.newPage({ viewport: { width: 1920, height: 900 } });
   page.setDefaultTimeout(5000);
   try {
     await page.addInitScript(() => {
@@ -41,6 +41,7 @@ async function withHeldRestore(test) {
       window.releaseMalformedRead = releaseRead;
     });
     await page.goto(url);
+    await page.getByRole("button", { name: "Connect modules", exact: true }).click();
     await importFile(
       page,
       "gate.json",
