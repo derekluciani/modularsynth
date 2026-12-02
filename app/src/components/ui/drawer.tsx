@@ -22,37 +22,66 @@ function DrawerTitle(props: ComponentProps<typeof DialogPrimitive.Title>) {
 
 type DrawerContentProps = Pick<
   ComponentProps<typeof DialogPrimitive.Content>,
-  "children" | "className" | "style" | "onCloseAutoFocus"
-> & { loopFocus: boolean; initialFocusRef: RefObject<HTMLElement | null> };
+  "children" | "className" | "style"
+> & {
+  open: boolean;
+  loopFocus: boolean;
+  initialFocusRef: RefObject<HTMLElement | null>;
+  returnFocusRef: RefObject<HTMLElement | null>;
+};
 
-function DrawerContent({ className, loopFocus, initialFocusRef, ...props }: DrawerContentProps) {
+function DrawerContent({
+  className,
+  open,
+  loopFocus,
+  initialFocusRef,
+  returnFocusRef,
+  ...props
+}: DrawerContentProps) {
   const isActive = useRef(false);
+  const wasOpen = useRef(false);
 
   useLayoutEffect(() => {
-    // Resizing can make a previously focused synth control inert.
-    if (loopFocus && (!isActive.current || document.activeElement === document.body)) {
+    // Presence can keep the drawer mounted through a close and reopen. Move
+    // focus with the open state, not when the exit animation finishes.
+    if (open !== wasOpen.current) {
+      const target = open ? initialFocusRef : returnFocusRef;
+      target.current?.focus({ preventScroll: true });
+    } else if (
+      open &&
+      loopFocus &&
+      (!isActive.current || document.activeElement === document.body)
+    ) {
+      // Resizing can make a previously focused synth control inert.
       initialFocusRef.current?.focus({ preventScroll: true });
     }
-  }, [initialFocusRef, loopFocus]);
+    wasOpen.current = open;
+  }, [initialFocusRef, loopFocus, open, returnFocusRef]);
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Content
         data-slot="drawer-content"
         className={cn(
-          "fixed top-0 right-0 z-40 flex h-dvh flex-col border-l motion-safe:animate-in motion-safe:slide-in-from-right-full motion-safe:duration-200",
+          "fixed top-0 right-0 z-40 flex h-dvh flex-col border-l motion-safe:duration-200",
+          // Presence needs different animation names. Reverse the entry's default ease curve.
+          "motion-safe:data-[state=open]:animate-in motion-safe:data-[state=open]:slide-in-from-right-full",
+          "motion-safe:data-[state=closed]:animate-out motion-safe:data-[state=closed]:slide-out-to-right-full motion-safe:data-[state=closed]:ease-[cubic-bezier(0.75,0,0.75,0.9)]",
           className,
         )}
         aria-describedby={undefined}
-        aria-modal={loopFocus || undefined}
+        aria-modal={(open && loopFocus) || undefined}
+        inert={!open}
         {...props}
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           initialFocusRef.current?.focus({ preventScroll: true });
         }}
+        onCloseAutoFocus={(event) => event.preventDefault()}
         onFocusCapture={() => (isActive.current = true)}
         onPointerDownCapture={() => (isActive.current = true)}
         onInteractOutside={(event) => {
           event.preventDefault();
+          if (!open) return;
           if (!loopFocus) {
             isActive.current = false;
             return;
@@ -70,7 +99,7 @@ function DrawerContent({ className, loopFocus, initialFocusRef, ...props }: Draw
         onEscapeKeyDown={(event) => {
           // Radix sends Escape to the top layer. When the synth is usable,
           // Escape on an uncovered control should not dismiss the drawer.
-          if (!loopFocus && !isActive.current) event.preventDefault();
+          if (!open || (!loopFocus && !isActive.current)) event.preventDefault();
         }}
         onKeyDownCapture={(event) => {
           // Radix Dialog loops Tab even in nonmodal mode. Keep native Tab

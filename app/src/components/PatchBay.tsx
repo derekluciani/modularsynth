@@ -34,11 +34,13 @@ const sourceLabel = (id: string, port: string) =>
     : id;
 
 export function PatchBay({
+  open,
   triggerRef,
   closeRef,
   appCovered,
   maxWidth,
 }: {
+  open: boolean;
   triggerRef: RefObject<HTMLButtonElement | null>;
   closeRef: RefObject<HTMLButtonElement | null>;
   appCovered: boolean;
@@ -181,16 +183,14 @@ export function PatchBay({
 
   return (
     <DrawerContent
+      open={open}
       loopFocus={appCovered}
       initialFocusRef={closeRef}
+      returnFocusRef={triggerRef}
       className="w-full border-zinc-800 bg-zinc-950 text-zinc-100 shadow-lg"
       style={{ maxWidth }}
-      onCloseAutoFocus={(event) => {
-        event.preventDefault();
-        triggerRef.current?.focus({ preventScroll: true });
-      }}
     >
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-zinc-800 p-4">
+      <div className="flex shrink-0 items-center justify-between gap-2 p-4">
         <DrawerTitle className="text-lg font-semibold">Connect modules</DrawerTitle>
         <DrawerClose asChild>
           <PanelCloseButton ref={closeRef} aria-label="Close Connect modules" />

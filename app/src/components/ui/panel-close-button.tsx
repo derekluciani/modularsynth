@@ -8,9 +8,8 @@ export function PanelCloseButton(props: PanelCloseButtonProps) {
   return (
     <Button
       type="button"
-      variant="outline"
       size="icon-sm"
-      className="border-zinc-700 bg-zinc-900 text-zinc-100 hover:bg-zinc-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-300"
+      className="bg-zinc-900 text-zinc-400 hover:bg-zinc-800 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-zinc-300"
       {...props}
     >
       <X aria-hidden="true" />

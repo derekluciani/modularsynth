@@ -159,6 +159,7 @@ function App() {
             </footer>
           </main>
           <PatchBay
+            open={patchBayOpen}
             triggerRef={patchBayTrigger}
             closeRef={patchBayClose}
             appCovered={appCovered}

@@ -8,8 +8,59 @@ const browser = await chromium.launch();
 const button = (root, name) => root.getByRole("button", { name, exact: true });
 const trigger = (page) => button(page, "Connect modules");
 const drawer = (page) => page.getByRole("dialog", { name: "Connect modules" });
+const content = (page) => page.locator('[data-slot="drawer-content"]');
 const close = (page) => button(drawer(page), "Close Connect modules");
 const focused = (page, control) => control.and(page.locator(":focus")).waitFor();
+
+async function assertCloseStyle(control, checkFocus = false) {
+  const style = await control.evaluate((element) => {
+    element.getBoundingClientRect(); // Flush styles before finishing the focus transition.
+    element.getAnimations().forEach((animation) => animation.finish());
+    const { borderWidth, color, backgroundColor, width, height, outline, outlineOffset } =
+      getComputedStyle(element);
+    const svg = element.querySelector('svg[aria-hidden="true"]');
+    const icon = svg.getBoundingClientRect();
+    return {
+      borderWidth,
+      color,
+      backgroundColor,
+      width,
+      height,
+      outline,
+      outlineOffset,
+      iconSize: [icon.width, icon.height],
+    };
+  });
+  assert.equal(style.borderWidth, "0px", "close button must be borderless");
+  assert.equal(style.color, "oklch(0.705 0.015 286.067)", "zinc-400 icon");
+  assert.equal(style.backgroundColor, "oklch(0.21 0.006 285.885)", "zinc-900 fill");
+  assert.deepEqual([style.width, style.height, ...style.iconSize], ["32px", "32px", 16, 16]);
+  if (checkFocus) {
+    assert.equal(style.outline, "2px solid oklch(0.871 0.006 286.286)", "keyboard focus outline");
+    assert.equal(style.outlineOffset, "2px");
+  }
+  await control.hover();
+  assert.equal(
+    await control.evaluate((element) => {
+      element.getBoundingClientRect();
+      element.getAnimations().forEach((animation) => animation.finish());
+      return getComputedStyle(element).backgroundColor;
+    }),
+    "oklch(0.274 0.006 286.033)",
+    "zinc-800 hover fill",
+  );
+}
+
+async function sampleSlide(panel) {
+  return panel.evaluate((element) => {
+    const [slide] = element.getAnimations();
+    const samples = [0, 50, 100, 150, 199].map((time) => {
+      slide.currentTime = time;
+      return [element.getBoundingClientRect().x, document.documentElement.scrollWidth];
+    });
+    return { name: slide.animationName, duration: slide.effect.getTiming().duration, samples };
+  });
+}
 
 async function select(page, label, option) {
   await page.getByRole("combobox", { name: label, exact: true }).click();
@@ -41,6 +92,19 @@ try {
   assert.equal(await trigger(page).getAttribute("aria-expanded"), "true");
   assert.deepEqual([await header.boundingBox(), await level.boundingBox()], before);
   assert.deepEqual(await drawer(page).boundingBox(), { x: 1540, y: 0, width: 380, height: 500 });
+  assert.deepEqual(
+    await close(page).evaluate((element) => [
+      getComputedStyle(element.parentElement).borderBottomWidth,
+      getComputedStyle(element.closest('[role="dialog"]')).borderLeftWidth,
+    ]),
+    ["0px", "1px"],
+    "remove only the drawer header divider",
+  );
+  assert.equal(
+    await content(page).evaluate((element) => getComputedStyle(element).animationName),
+    "none",
+  );
+  await assertCloseStyle(close(page), true);
 
   await page.keyboard.press("Shift+Tab");
   await focused(page, page.getByRole("combobox").filter({ hasText: "Theme:" }));
@@ -71,6 +135,11 @@ try {
   await close(page).click();
   await focused(page, trigger(page));
   assert.equal(await page.evaluate(() => window.scrollY), scrollBeforeClose);
+  assert.equal(
+    await content(page).count(),
+    0,
+    "reduced motion must not keep an exiting drawer mounted",
+  );
   await page.evaluate(() => window.scrollTo(0, 0));
   await trigger(page).press("Enter");
   assert.equal(await source.textContent(), "Sequencer → Gate");
@@ -106,6 +175,7 @@ try {
   await button(page, "Load").click();
   await page.getByRole("menuitem", { name: "On The Run", exact: true }).click();
   await button(page, "MIDI").click();
+  await assertCloseStyle(button(page, "Close MIDI Learn"));
   await select(page, "MIDI input", "Test MIDI");
   await button(page, "Learn MIDI assignment").click();
   const learnState = page.getByRole("combobox", { name: "Synth target" });
@@ -169,6 +239,54 @@ try {
   console.log(
     "PASS viewport geometry, overflow, clickable trigger and visible Tab focus at 320, 380 and 390px",
   );
+
+  const motion = await browser.newPage({
+    viewport: { width: 380, height: 500 },
+    reducedMotion: "no-preference",
+  });
+  motion.setDefaultTimeout(5000);
+  await motion.goto(url);
+  // Pause the CSS animation so geometry and interaction can be checked mid-slide.
+  await motion.addStyleTag({
+    content: '[data-slot="drawer-content"] { animation-play-state: paused; }',
+  });
+  const panel = content(motion);
+  const finishSlide = () => panel.evaluate((element) => element.getAnimations()[0].finish());
+  await trigger(motion).press("Enter");
+  await focused(motion, close(motion));
+  const entry = await sampleSlide(panel);
+  await finishSlide();
+  await motion.keyboard.press("Escape");
+  await focused(motion, trigger(motion));
+  assert.equal(await panel.getAttribute("inert"), "", "the exiting panel must be inert");
+  const exit = await sampleSlide(panel);
+  assert.notEqual(exit.name, entry.name, "Radix Presence needs different animation names");
+  assert.equal(entry.duration, 200);
+  assert.equal(exit.duration, entry.duration);
+  assert.equal(entry.samples[0][0], 380, "entry must start just beyond the right edge");
+  assert.equal(exit.samples[0][0], 0, "exit must start at the fully open position");
+  assert(exit.samples[4][0] > 375, "exit must slide almost fully beyond the right edge by 199 ms");
+  for (let i = 1; i <= 3; i++) {
+    assert(Math.abs(exit.samples[i][0] - entry.samples[4 - i][0]) < 1, "exit must mirror entry");
+  }
+  for (const [, width] of [...entry.samples, ...exit.samples]) assert.equal(width, 380);
+  // At the start of exit the trigger is visually covered, but must be clickable.
+  await panel.evaluate((element) => (element.getAnimations()[0].currentTime = 0));
+  await trigger(motion).click();
+  await focused(motion, close(motion));
+  assert.equal(await panel.getAttribute("data-state"), "open");
+  await finishSlide();
+  await motion.keyboard.press("Escape");
+  await focused(motion, trigger(motion));
+  await motion.keyboard.press("Tab");
+  await motion.locator("main :focus").waitFor();
+  const nextFocus = await motion.locator(":focus").elementHandle();
+  await finishSlide();
+  await panel.waitFor({ state: "detached" });
+  await nextFocus.waitForElementState("stable");
+  assert(await nextFocus.evaluate((element) => element === document.activeElement));
+  await motion.close();
+  console.log("PASS mirrored 200 ms slide, inert exit, rapid reopen and focus restoration");
 
   const adaptive = await browser.newPage({
     viewport: { width: 1024, height: 650 },
