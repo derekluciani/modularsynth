@@ -80,7 +80,7 @@ export interface AudioContextType {
   isOscillatorTuningLocked: (id: string) => boolean;
   registerModule: (id: string, data: AudioModuleRegistryItem) => void;
   unregisterModule: (id: string) => void;
-  connect: (sourceId: string, sourceNode: string, destId: string, destInput: string) => void;
+  connect: (sourceId: string, sourceNode: string, destId: string, destInput: string) => boolean;
   disconnect: (connectionId: string) => void;
   resetConnections: () => void;
   restoreDefaultPatch: () => void;

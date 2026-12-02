@@ -6,7 +6,7 @@ const [playwright, url = "http://127.0.0.1:41738/"] = process.argv.slice(2);
 const { chromium } = await import(playwright ?? "playwright");
 const browser = await chromium.launch();
 try {
-  const page = await browser.newPage();
+  const page = await browser.newPage({ viewport: { width: 1920, height: 900 } });
   page.setDefaultTimeout(5000);
   await page.addInitScript(() => {
     // Hold any legacy 100ms startup restore so the inputs can run first, even on slow CI.
@@ -42,6 +42,8 @@ try {
   const currentStep = sequencer.locator('[aria-current="step"]');
   const oscLevel = page.getByRole("slider", { name: "Oscillator 1 Level", exact: true });
   const cables = page.getByRole("button", { name: /^Remove cable from / });
+  const openPatchBay = () =>
+    page.getByRole("button", { name: "Connect modules", exact: true }).click();
   const gateCable = page.getByRole("button", {
     name: "Remove cable from Sequencer → Gate to osc-1 gate",
     exact: true,
@@ -66,6 +68,7 @@ try {
   };
 
   await page.goto(url);
+  await openPatchBay();
   assert.equal(await cables.count(), 0, "the default graph starts without cables");
   await addGateCable();
   await oscLevel.press("ArrowRight");
@@ -100,6 +103,7 @@ try {
 
   await page.reload();
   await load("Melody + Drone");
+  await openPatchBay();
   await gateCable.waitFor();
   await releaseStartupTimers();
   assert.equal(await loop.inputValue(), "8");

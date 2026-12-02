@@ -195,9 +195,9 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
 
   const connect = useCallback(
     (sourceId: string, sourceNode: string, destId: string, destInput: string) => {
-      if (connectCable({ sourceId, sourceNode, destId, destInput })) {
-        setConnections(patchConnections.getConnections());
-      }
+      const added = connectCable({ sourceId, sourceNode, destId, destInput });
+      if (added) setConnections(patchConnections.getConnections());
+      return added;
     },
     [connectCable, patchConnections],
   );
