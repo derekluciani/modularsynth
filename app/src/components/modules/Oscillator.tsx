@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useRef, useState, useMemo } from "react";
+import React, { useEffect, useRef, useState, useMemo } from "react";
 import { useAudioContext } from "../../context/AudioContext";
 import { useAudioModule } from "../../audio/useAudioModule";
 import { linearSlider, logarithmicSlider } from "../../midi/parameter";
@@ -26,7 +26,6 @@ const levelScale = linearSlider({ min: 0, max: 1, step: 0.01 });
 export const Oscillator: React.FC<OscillatorProps> = ({ id, name }) => {
   const { audioCtx, connections, isOscillatorTuningLocked } = useAudioContext();
   const tuningLocked = hasSequencePitch(connections, id);
-  const pitchHintId = useId();
   const defaultValues = DEFAULT_PATCH.modules[id];
 
   const {
@@ -150,20 +149,26 @@ export const Oscillator: React.FC<OscillatorProps> = ({ id, name }) => {
       <CardContent className="space-y-4">
         {/* Pitch */}
         <div className="space-y-2">
-          <div className="flex justify-between text-xs text-zinc-400">
-            <Label>Pitch</Label>
-            <span>{Math.round(freq)} Hz</span>
+          <div className="flex items-center gap-2 text-xs text-zinc-400">
+            <span className="leading-none select-none">Pitch</span>
+            {/* Reserve room for the wrapped status without affecting the card's intrinsic width. */}
+            <div className="grid flex-1 items-center text-right [contain:inline-size]">
+              <span className={`col-start-1 row-start-1${tuningLocked ? "" : " invisible"}`}>
+                Sequencer controlled
+              </span>
+              {!tuningLocked && (
+                <span className="col-start-1 row-start-1">{Math.round(freq)} Hz</span>
+              )}
+            </div>
           </div>
-          <Slider
-            {...pitchSlider}
-            disabled={tuningLocked}
-            thumbDescriptionId={tuningLocked ? pitchHintId : undefined}
-            className="[&_.absolute]:bg-osc"
-          />
-          {tuningLocked && (
-            <p id={pitchHintId} className="text-xs text-zinc-400">
-              Unplug the Sequencer Pitch cable to restore tuning.
-            </p>
+          {tuningLocked ? (
+            <div
+              aria-hidden="true"
+              data-slot="slider-track"
+              className="pointer-events-none h-1.5 rounded-full bg-zinc-800 opacity-50"
+            />
+          ) : (
+            <Slider {...pitchSlider} className="[&_.absolute]:bg-osc" />
           )}
         </div>
 
