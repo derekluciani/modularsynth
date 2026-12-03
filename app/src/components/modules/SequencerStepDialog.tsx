@@ -81,7 +81,7 @@ function OctaveControls({
               asChild
               variant="outline"
               size="sm"
-              className="flex h-[34px] justify-start rounded-[6px] bg-zinc-950 text-xs text-zinc-400 hover:bg-zinc-800/20 peer-checked:bg-zinc-200 peer-checked:font-semibold peer-checked:text-zinc-900 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-zinc-300"
+              className="flex h-[34px] justify-start rounded-[6px] bg-zinc-950 text-xs text-zinc-400 transition-none peer-not-checked:hover:bg-zinc-800/20 peer-checked:bg-zinc-200 peer-checked:font-semibold peer-checked:text-zinc-900 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-solid peer-focus-visible:outline-zinc-300"
             >
               <span>{option}</span>
             </Button>
