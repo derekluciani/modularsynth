@@ -12,10 +12,19 @@ try {
   await page.goto(url);
   await page.evaluate(() => document.fonts.ready);
 
+  const controls = [
+    "Delay Time",
+    "Delay Feedback",
+    "Random Rate",
+    "Random Level",
+    "Amp Output Gain",
+    "Audio Out Master Volume",
+    "Audio Out Pan",
+  ];
   const failures = [];
   for (const width of [1280, 920, 650, 375, 320]) {
     await page.setViewportSize({ width, height: 900 });
-    for (const name of ["Random Rate", "Audio Out Master Volume"]) {
+    for (const name of controls) {
       const slider = page.getByRole("slider", { name, exact: true });
       const track = page
         .locator('[data-slot="slider"]', { has: slider })
@@ -41,7 +50,8 @@ try {
       try {
         let previousValue = Number(await slider.getAttribute("aria-valuenow"));
         let previousFraction = 0.02;
-        for (const fraction of [0.98, 0.25, 0.75, 0.02, 0.98, 0.02]) {
+        // Drag past both ends to exercise labels only shown at the limits, such as 100%.
+        for (const fraction of [1.02, 0.25, 0.75, -0.02, 1.02, -0.02]) {
           await moveTo(fraction);
           const actual = await layout();
           if (JSON.stringify(actual) !== JSON.stringify(initialLayout)) {
@@ -54,6 +64,14 @@ try {
             Math.sign(fraction - previousFraction),
             `${name} did not move in the direction of the drag at ${width}px`,
           );
+          if (fraction < 0 || fraction > 1) {
+            const limit = fraction < 0 ? "aria-valuemin" : "aria-valuemax";
+            assert.equal(
+              value,
+              Number(await slider.getAttribute(limit)),
+              `${name} missed ${limit}`,
+            );
+          }
           previousValue = value;
           previousFraction = fraction;
         }
@@ -63,7 +81,7 @@ try {
     }
   }
   assert.equal(failures.length, 0, `Dragging resized or moved cards:\n${failures.join("\n")}`);
-  console.log("Random Rate and Master Volume drags leave their card rows unchanged.");
+  console.log("Delay, Random, Amp, and Speaker slider drags leave their card rows unchanged.");
 } finally {
   await browser.close();
 }
