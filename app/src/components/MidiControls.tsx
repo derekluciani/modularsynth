@@ -9,7 +9,7 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
-import { KeyboardMusic } from "lucide-react";
+import { Usb } from "lucide-react";
 import { useMidiLearn } from "../midi/MidiLearnContext";
 import { MidiInputs } from "../midi/midi-inputs";
 import { targetName, type Target, type TargetId } from "../midi/parameter";
@@ -263,7 +263,7 @@ export function MidiControls({
             if (!ready) void inputs.enable();
           }}
         >
-          <KeyboardMusic aria-hidden="true" />
+          <Usb aria-hidden="true" />
           MIDI
         </Button>
         {trailingAction}

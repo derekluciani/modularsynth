@@ -142,20 +142,18 @@ function App() {
               </MidiControls>
             </header>
             <Synth />
-            <footer className="flex flex-wrap justify-center items-center gap-6 font-light text-zinc-600 text-xs mt-9 mb-4">
+            <footer className="flex flex-col justify-center items-center gap-4 font-light text-zinc-600 text-xs mt-9 mb-4">
+              <ThemeSelector currentTheme={currentTheme} onThemeChange={setCurrentTheme} />
               <div>
-                Created by{" "}
                 <a
                   href="https://github.com/derekluciani/modularsynth"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="underline text-zinc-600 hover:text-zinc-700"
+                  className="hover:underline text-zinc-600 hover:text-zinc-600"
                 >
-                  derekluciani
-                </a>{" "}
-                with agentic LLMs
+                  Created by Derek Luciani
+                </a>
               </div>
-              <ThemeSelector currentTheme={currentTheme} onThemeChange={setCurrentTheme} />
             </footer>
           </main>
           <PatchBay
