@@ -189,7 +189,7 @@ export const LFO: React.FC<LFOProps> = ({ id, name }) => {
         <div className="space-y-2">
           <Label className="text-xs text-zinc-400">Shape</Label>
           <Select value={type} onValueChange={(v) => setType(v as OscillatorType)}>
-            <SelectTrigger className="h-8 text-xs bg-zinc-950 border-zinc-800 text-zinc-100">
+            <SelectTrigger className="h-8 w-28 text-xs bg-zinc-950 border-zinc-800 text-zinc-100">
               <SelectValue />
             </SelectTrigger>
             <SelectContent className="bg-zinc-950 border-zinc-800 text-zinc-100">

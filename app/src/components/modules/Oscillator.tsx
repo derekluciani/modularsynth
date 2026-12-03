@@ -190,7 +190,7 @@ export const Oscillator: React.FC<OscillatorProps> = ({ id, name }) => {
               if (isWaveform(value)) setType(value);
             }}
           >
-            <SelectTrigger className="h-8 text-xs bg-zinc-950 border-zinc-800 text-zinc-100">
+            <SelectTrigger className="h-8 w-28 text-xs bg-zinc-950 border-zinc-800 text-zinc-100">
               <SelectValue />
             </SelectTrigger>
             <SelectContent className="bg-zinc-950 border-zinc-800 text-zinc-100">
