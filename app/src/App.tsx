@@ -1,4 +1,11 @@
-import { useState, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import {
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { Settings2 } from "lucide-react";
 import { AudioContextProvider } from "./context/AudioContextProvider";
 import { OSCILLATOR_IDS, oscillatorLabel } from "./audio/sequencerPattern";
@@ -29,30 +36,35 @@ function subscribeToAppCoverage(notify: () => void) {
   return () => viewport.disconnect();
 }
 
+function ModuleRow({ children }: { children: ReactNode }) {
+  // Base wrapping and growth on available space, not on changing control readouts.
+  return <div className="flex flex-wrap gap-2 *:min-w-0 *:flex-[1_1_10.5rem]">{children}</div>;
+}
+
 const Synth = () => {
   return (
     <div className="space-y-2">
       <SpectrumAnalyzer />
       <Sequencer />
-      <div className="flex flex-wrap justify-center gap-2">
+      <ModuleRow>
         {OSCILLATOR_IDS.map((id) => (
           <Oscillator key={id} id={id} name={oscillatorLabel(id)} />
         ))}
-      </div>
-      <div className="flex flex-wrap justify-center gap-2">
+      </ModuleRow>
+      <ModuleRow>
         <Filter id="filter-1" name="Filter 1" />
         <Filter id="filter-2" name="Filter 2" />
         <Distortion id="distort" name="Distortion" />
         <Delay id="delay" name="Delay" />
         <Random name="Random" />
-      </div>
-      <div className="flex flex-wrap justify-center gap-2">
+      </ModuleRow>
+      <ModuleRow>
         <LFO id="lfo-1" name="LFO 1" />
         <LFO id="lfo-2" name="LFO 2" />
         <LFO id="lfo-3" name="LFO 3" />
         <Amp id="amp" name="Amp" />
         <AudioOut id="speaker" />
-      </div>
+      </ModuleRow>
     </div>
   );
 };

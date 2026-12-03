@@ -157,7 +157,7 @@ export const LFO: React.FC<LFOProps> = ({ id, name }) => {
   useAudioModule(id, moduleDef);
 
   return (
-    <Card className="grow">
+    <Card>
       <CardHeader className="pb-3">
         <CardTitle className="text-zinc-100 flex justify-between items-center relative z-10 min-h-6">
           <span className="truncate">{name}</span>

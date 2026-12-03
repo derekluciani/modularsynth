@@ -140,7 +140,7 @@ export const Oscillator: React.FC<OscillatorProps> = ({ id, name }) => {
   useAudioModule(id, moduleDef);
 
   return (
-    <Card className="grow">
+    <Card>
       <CardHeader className="pb-3">
         <CardTitle className="text-zinc-100 flex justify-between items-center">
           <span>{name}</span>
