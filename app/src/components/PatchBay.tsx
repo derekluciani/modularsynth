@@ -1,6 +1,12 @@
 import { useRef, useState, type RefObject } from "react";
 import { useAudioContext } from "../context/AudioContext";
-import { allowsCable, SEQUENCE_INPUTS, SEQUENCE_OUTPUTS } from "../audio/patching";
+import {
+  allowsCable,
+  enumCableError,
+  getEnumPort,
+  SEQUENCE_INPUTS,
+  SEQUENCE_OUTPUTS,
+} from "../audio/patching";
 import { SEQUENCER_ID } from "../audio/sequencerPattern";
 import { DrawerClose, DrawerContent, DrawerTitle } from "./ui/drawer";
 import { PanelCloseButton } from "./ui/panel-close-button";
@@ -28,6 +34,11 @@ import {
 
 const sequenceInputs = Object.entries(SEQUENCE_INPUTS);
 const sequenceOutputs = Object.entries(SEQUENCE_OUTPUTS);
+const enumCableMessages = {
+  "unsupported-source": "Shape and Type can only be modulated by LFO or Random outputs.",
+  occupied: "Remove the existing cable from this destination first.",
+  loop: "LFO Shape modulation cannot form a loop.",
+} satisfies Record<NonNullable<ReturnType<typeof enumCableError>>, string>;
 const sourceLabel = (id: string, port: string) =>
   id === SEQUENCER_ID
     ? `Sequencer → ${sequenceOutputs.find(([name]) => name === port)?.[1] ?? port}`
@@ -60,6 +71,7 @@ export function PatchBay({
   const [alertContent, setAlertContent] = useState({
     title: "",
     description: "",
+    blocking: false,
   });
   const [pendingConnection, setPendingConnection] = useState<{
     sourceId: string;
@@ -80,6 +92,7 @@ export function PatchBay({
     const [sourceId, sourceNodeName] = source.split(":");
     const sourceModule = modules[sourceId];
     const destModule = modules[destId];
+    if (destModule && getEnumPort(destModule)?.name === destInputName) return true;
     if (!sourceModule) return !source && !Object.hasOwn(SEQUENCE_INPUTS, destInputName);
     return !!destModule && allowsCable({ sourceModule, sourceNodeName, destModule, destInputName });
   };
@@ -100,18 +113,41 @@ export function PatchBay({
     .filter(({ id, input }) => canSelectDestination(selectedSourceId, id, input));
 
   const destParams = Object.entries(modules)
-    .flatMap(([modId, mod]) =>
-      [
+    .flatMap(([modId, mod]) => {
+      const enumPort = getEnumPort(mod);
+      return [
         ...Object.keys(mod.params).map((name) => [name, name]),
         ...(mod.sequencePorts?.kind === "oscillator" ? sequenceInputs : []),
-      ].map(([input, label]) => ({ id: modId, input, label: `${modId} ${label}` })),
-    )
+        ...(enumPort ? [[enumPort.name, enumPort.label]] : []),
+      ].map(([input, label]) => ({ id: modId, input, label: `${modId} ${label}` }));
+    })
     .filter(({ id, input }) => canSelectDestination(selectedSourceId, id, input));
 
   const handleConnect = () => {
     if (!selectedSourceId || !selectedDestId || !selectedDestInput || !hasDestination) return;
 
     const [sourceId, sourceNode] = selectedSourceId.split(":");
+    const sourceModule = modules[sourceId];
+    const destModule = modules[selectedDestId];
+    if (!sourceModule || !destModule) return;
+    const enumError = enumCableError(
+      {
+        sourceModule,
+        sourceNodeName: sourceNode,
+        destModule,
+        destInputName: selectedDestInput,
+      },
+      connections,
+    );
+    if (enumError) {
+      setAlertContent({
+        title: "Patch not added",
+        description: enumCableMessages[enumError],
+        blocking: true,
+      });
+      setIsAlertOpen(true);
+      return;
+    }
 
     // Check for risky connections
     const isOscSource = sourceId.startsWith("osc-");
@@ -128,6 +164,7 @@ export function PatchBay({
         title: "Warning",
         description:
           "Connecting the raw tone of an Oscillator directly to the Amp or Speaker can result in extreme volume levels. Either turn down the gain/volume levels before connecting the patch or consider adding a Filter module to reduce some of the Oscillator frequencies.",
+        blocking: false,
       });
       setPendingConnection({
         sourceId,
@@ -144,6 +181,7 @@ export function PatchBay({
         title: "Warning",
         description:
           "Modulation of any Gain/Volume parameter can result in extreme volume levels. Consider turning down the existing levels before connecting the patch.",
+        blocking: false,
       });
       setPendingConnection({
         sourceId,
@@ -179,7 +217,10 @@ export function PatchBay({
     setSelectedDestInput("");
   };
 
-  const isSelfPatch = selectedDestId !== "" && selectedSourceId.split(":")[0] === selectedDestId;
+  const selectedDest = modules[selectedDestId];
+  const isEnumPatch = !!selectedDest && getEnumPort(selectedDest)?.name === selectedDestInput;
+  const isSelfPatch =
+    !isEnumPatch && selectedDestId !== "" && selectedSourceId.split(":")[0] === selectedDestId;
 
   return (
     <DrawerContent
@@ -369,14 +410,16 @@ export function PatchBay({
               onClick={cancelConnection}
               className="bg-zinc-800 text-zinc-300 hover:bg-zinc-700 border-zinc-700"
             >
-              Cancel
+              {alertContent.blocking ? "OK" : "Cancel"}
             </AlertDialogCancel>
-            <AlertDialogAction
-              onClick={confirmConnection}
-              className="bg-zinc-100 text-zinc-900 hover:bg-zinc-200"
-            >
-              Add Patch
-            </AlertDialogAction>
+            {!alertContent.blocking && (
+              <AlertDialogAction
+                onClick={confirmConnection}
+                className="bg-zinc-100 text-zinc-900 hover:bg-zinc-200"
+              >
+                Add Patch
+              </AlertDialogAction>
+            )}
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

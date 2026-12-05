@@ -1,5 +1,5 @@
 import { DEFAULT_PATCH } from "./defaultPatch";
-import { allowsCable } from "./patching";
+import { allowsCable, cableEndpoints, enumCableError, getEnumPort } from "./patching";
 import { SEQUENCER_ID } from "./sequencerPattern";
 import type { AudioModuleRegistryItem, Patch, SerializedConnection } from "./types";
 
@@ -63,8 +63,26 @@ export function preparePatchLoad(patch: Patch, modules: Modules): PatchPreparati
 
   // Random registers its controls even before it has any live audio ports.
   let needsRandomAudio = false;
+  const acceptedEnums: ReturnType<typeof cableEndpoints>[] = [];
   const usableConnections = connections.filter((cable) => {
-    if (cable.sourceId !== RANDOM_ID && cable.destId !== RANDOM_ID) return true;
+    const { sourceId, sourceNode, destId, destInput } = cable;
+    const sourceModule = getModule(modules, sourceId);
+    const destModule = getModule(modules, destId);
+    if (sourceModule && destModule && getEnumPort(destModule)?.name === destInput) {
+      const ports = {
+        sourceModule,
+        sourceNodeName: sourceNode,
+        destModule,
+        destInputName: destInput,
+      };
+      if (enumCableError(ports, acceptedEnums)) return false;
+      const randomSource = sourceId === RANDOM_ID;
+      if (!randomSource && !Object.hasOwn(sourceModule.outputs, sourceNode)) return false;
+      if (randomSource) needsRandomAudio = true;
+      acceptedEnums.push(cableEndpoints(ports));
+      return true;
+    }
+    if (sourceId !== RANDOM_ID && destId !== RANDOM_ID) return true;
     if (!usesRandomAudio(cable, modules)) return false;
     needsRandomAudio = true;
     return true;
