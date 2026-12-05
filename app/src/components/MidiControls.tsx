@@ -11,6 +11,7 @@ import {
 } from "react";
 import { Usb } from "lucide-react";
 import { useMidiLearn } from "../midi/MidiLearnContext";
+import { createInputPreference } from "../midi/mapping-storage";
 import { MidiInputs } from "../midi/midi-inputs";
 import { targetName, type Target, type TargetId } from "../midi/parameter";
 import type { CcSource } from "../midi/cc";
@@ -70,6 +71,8 @@ function describeInput(state: ReturnType<MidiInputs["getSnapshot"]>) {
       return "MIDI access was blocked. Check your browser’s site permissions, then select MIDI again.";
     case "ready":
       switch (state.selection.kind) {
+        case "waiting":
+          return "Saved MIDI input is unavailable. It will reconnect when it’s available.";
         case "disconnected":
           return `${state.selection.input.name} disconnected. Assignments are kept. Select an input to continue.${state.inputs.length ? "" : " No MIDI inputs are connected."}`;
         case "opening":
@@ -119,7 +122,11 @@ export function MidiControls({
   const focusBeforeConflict = useRef<Element | null>(null);
   const [open, setOpen] = useState(false);
   const [inputs] = useState(
-    () => new MidiInputs({ select: model.selectInput, receive: model.receive }),
+    () =>
+      new MidiInputs(
+        { select: model.selectInput, receive: model.receive },
+        createInputPreference(() => window.localStorage),
+      ),
   );
   const inputState = useSyncExternalStore(inputs.subscribe, inputs.getSnapshot);
   const subscribeToLearn = useCallback(
@@ -169,7 +176,8 @@ export function MidiControls({
       if (state.kind !== "ready") return;
       const focused = document.activeElement;
       const removed =
-        state.selection.kind === "disconnected" && selectedInputControls.current?.contains(focused);
+        (state.selection.kind === "disconnected" || state.selection.kind === "waiting") &&
+        selectedInputControls.current?.contains(focused);
       if (!state.inputs.length && (removed || focused === inputTrigger.current))
         headerButton.current?.focus();
       else if (removed) inputTrigger.current?.focus();
@@ -230,9 +238,11 @@ export function MidiControls({
     }
   })();
   const inputStatus = describeInput(inputState);
-  const storageStatus = persisted
-    ? ""
-    : "Browser storage is unavailable. MIDI assignments will last for this session only.";
+  const storageStatus = !persisted
+    ? "Browser storage is unavailable. MIDI assignments will last for this session only."
+    : ready && !inputState.preferencePersisted
+      ? "Browser storage is unavailable for the MIDI input selection. It won’t be remembered after reload."
+      : "";
 
   const closePanel = () => {
     model.cancel();
@@ -283,6 +293,7 @@ export function MidiControls({
         <p id={statusId} className="wrap-anywhere text-zinc-300">
           {inputState.kind === "requesting" ? "Waiting for MIDI permission…" : inputStatus}
         </p>
+        {storageStatus && <p className="text-zinc-300">{storageStatus}</p>}
         {ready && (
           <div className="grid max-w-md gap-2">
             <Label htmlFor={inputId}>MIDI input</Label>
@@ -378,7 +389,6 @@ export function MidiControls({
             </div>
             <div className="space-y-2">
               <h3 className="font-semibold">Assignments</h3>
-              {storageStatus && <p className="text-zinc-300">{storageStatus}</p>}
               {assignments.length === 0 ? (
                 <p className="text-zinc-400">No assignments for this input yet.</p>
               ) : (

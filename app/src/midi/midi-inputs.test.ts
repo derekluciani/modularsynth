@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { MidiInputs } from "./midi-inputs";
 import { MidiLearn } from "./midi-learn";
-import { createMappingStorage } from "./mapping-storage";
+import { createInputPreference, createMappingStorage } from "./mapping-storage";
 import { createParameterControl, linearSlider } from "./parameter";
 
 function fakePort(id: string) {
@@ -43,11 +43,13 @@ function deferred() {
 
 const statechange = new Event("statechange");
 const message = { data: Uint8Array.of(0xb0, 17, 64) };
+const preference = (id: string | null = null) =>
+  createInputPreference(() => ({ getItem: () => id, setItem: vi.fn() }));
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Web MIDI input lifecycle", () => {
-  it("opens only on request and detaches on switch, unplug and teardown without silently reselecting", async () => {
+  it("opens only on request and reconnects the selected port after unplug without accepting stale messages", async () => {
     const first = fakePort("a");
     const second = fakePort("b");
     const ports = new Map([
@@ -72,7 +74,10 @@ describe("Web MIDI input lifecycle", () => {
       setValue: changed,
     });
     const unregister = model.register(level);
-    const inputs = new MidiInputs({ select: model.selectInput, receive: model.receive });
+    const inputs = new MidiInputs(
+      { select: model.selectInput, receive: model.receive },
+      preference(),
+    );
     try {
       expect(requestMIDIAccess).not.toHaveBeenCalled();
       await inputs.enable();
@@ -105,17 +110,17 @@ describe("Web MIDI input lifecycle", () => {
       expect(second.onmidimessage).toBeNull();
       expect(model.getSnapshot().learn.kind).toBe("idle");
       expect(inputs.getSnapshot()).toMatchObject({
-        selection: { kind: "disconnected", input: { id: "b" } },
+        selection: { kind: "waiting" },
         inputs: [{ id: "a" }],
       });
       second.state = "connected";
       access.dispatchEvent(statechange);
       expect(inputs.getSnapshot()).toMatchObject({
-        selection: { kind: "disconnected" },
+        selection: { kind: "opening", input: { id: "b" } },
         inputs: [{ id: "a" }, { id: "b" }],
       });
+      await vi.waitFor(() => expect(second.onmidimessage).toBeTypeOf("function"));
       expect(first.onmidimessage).toBeNull();
-      expect(second.onmidimessage).toBeNull();
       await inputs.select("a");
       stale?.(message); // An earlier listener on the same port cannot send into a new selection.
       expect(changed).not.toHaveBeenCalled();
@@ -154,7 +159,7 @@ describe("Web MIDI input lifecycle", () => {
     });
     vi.stubGlobal("navigator", { requestMIDIAccess: () => Promise.resolve(access) });
     const receive = vi.fn();
-    const inputs = new MidiInputs({ select: vi.fn(), receive });
+    const inputs = new MidiInputs({ select: vi.fn(), receive }, preference());
     try {
       await inputs.enable();
       await inputs.select("a");
@@ -202,7 +207,7 @@ describe("Web MIDI input lifecycle", () => {
       });
       vi.stubGlobal("navigator", { requestMIDIAccess: () => Promise.resolve(access) });
       const select = vi.fn();
-      const inputs = new MidiInputs({ select, receive: vi.fn() });
+      const inputs = new MidiInputs({ select, receive: vi.fn() }, preference());
       try {
         await inputs.enable();
         const pending = inputs.select("a");
@@ -229,13 +234,54 @@ describe("Web MIDI input lifecycle", () => {
     },
   );
 
+  it("serializes a same-object replug behind a stale restore and its delayed close", async () => {
+    const port = fakePort("a");
+    const opening = deferred();
+    const closing = deferred();
+    port.open.mockImplementationOnce(() => opening.pending);
+    const access = Object.assign(new EventTarget(), { inputs: new Map([[port.id, port]]) });
+    port.close.mockImplementationOnce(() =>
+      closing.pending.then(() => {
+        port.connection = "closed";
+        access.dispatchEvent(statechange);
+      }),
+    );
+    vi.stubGlobal("navigator", { requestMIDIAccess: () => Promise.resolve(access) });
+    const select = vi.fn();
+    const inputs = new MidiInputs({ select, receive: vi.fn() }, preference("a"));
+    try {
+      await inputs.enable();
+      expect(port.open).toHaveBeenCalledOnce();
+      port.state = "disconnected"; // The access map can retain the object while its state changes.
+      access.dispatchEvent(statechange);
+      expect(inputs.getSnapshot()).toMatchObject({ selection: { kind: "waiting" } });
+      port.state = "connected";
+      access.dispatchEvent(statechange);
+      access.dispatchEvent(statechange);
+      expect(inputs.getSnapshot()).toMatchObject({ selection: { kind: "opening" } });
+      opening.finish();
+      await vi.waitFor(() => expect(port.close).toHaveBeenCalledOnce());
+      expect(port.open).toHaveBeenCalledOnce();
+      expect(select).not.toHaveBeenCalledWith("a");
+      expect(port.onmidimessage).toBeNull();
+      closing.finish();
+      await vi.waitFor(() => expect(port.onmidimessage).toBeTypeOf("function"));
+      expect(port.open).toHaveBeenCalledTimes(2);
+      expect(inputs.getSnapshot()).toMatchObject({ selection: { kind: "selected" } });
+    } finally {
+      opening.finish();
+      closing.finish();
+      inputs.dispose();
+    }
+  });
+
   it("lets the user retry after an open failure even if cleanup rejects", async () => {
     const port = fakePort("a");
     port.open.mockRejectedValueOnce(new Error("could not open"));
     port.close.mockRejectedValueOnce(new Error("could not close"));
     const access = Object.assign(new EventTarget(), { inputs: new Map([[port.id, port]]) });
     vi.stubGlobal("navigator", { requestMIDIAccess: () => Promise.resolve(access) });
-    const inputs = new MidiInputs({ select: vi.fn(), receive: vi.fn() });
+    const inputs = new MidiInputs({ select: vi.fn(), receive: vi.fn() }, preference());
     try {
       await inputs.enable();
       await inputs.select("a");
@@ -250,7 +296,7 @@ describe("Web MIDI input lifecycle", () => {
   });
 
   it("reports unsupported, blocked and empty access and permits an explicit retry", async () => {
-    const inputs = new MidiInputs({ select: vi.fn(), receive: vi.fn() });
+    const inputs = new MidiInputs({ select: vi.fn(), receive: vi.fn() }, preference());
     vi.stubGlobal("navigator", {});
     await inputs.enable();
     expect(inputs.getSnapshot()).toEqual({ kind: "unavailable" });
@@ -266,6 +312,7 @@ describe("Web MIDI input lifecycle", () => {
       kind: "ready",
       inputs: [],
       selection: { kind: "none" },
+      preferencePersisted: true,
     });
     inputs.dispose();
   });
@@ -274,7 +321,7 @@ describe("Web MIDI input lifecycle", () => {
     const access = Object.assign(new EventTarget(), { inputs: new Map() });
     const addListener = vi.spyOn(access, "addEventListener");
     vi.stubGlobal("navigator", { requestMIDIAccess: () => Promise.resolve(access) });
-    const inputs = new MidiInputs({ select: vi.fn(), receive: vi.fn() });
+    const inputs = new MidiInputs({ select: vi.fn(), receive: vi.fn() }, preference());
     const enabling = inputs.enable();
     inputs.dispose();
     await enabling;

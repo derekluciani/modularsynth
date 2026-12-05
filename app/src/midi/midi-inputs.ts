@@ -1,13 +1,19 @@
 import { isInputId, type InputId } from "./cc";
+import type { createInputPreference } from "./mapping-storage";
 import { createSnapshotStore } from "./store";
 
 type Input = { id: InputId; name: string };
 type Selection =
-  | { kind: "none" }
+  | { kind: "none" | "waiting" }
   | { kind: "opening" | "selected" | "disconnected" | "failed"; input: Input };
-type InputState =
-  | { kind: "inactive" | "requesting" | "unavailable" | "blocked" }
-  | { kind: "ready"; inputs: readonly Input[]; selection: Selection };
+type Ready = {
+  kind: "ready";
+  inputs: readonly Input[];
+  selection: Selection;
+  preferencePersisted: boolean;
+};
+type InputState = { kind: "inactive" | "requesting" | "unavailable" | "blocked" } | Ready;
+type InputPreference = ReturnType<typeof createInputPreference>;
 
 type Access = Pick<MIDIAccess, "addEventListener" | "removeEventListener" | "inputs">;
 
@@ -28,11 +34,15 @@ export class MidiInputs {
   private request: symbol | null = null;
   private active: Connection | null = null;
   private portOperations = new WeakMap<MIDIInput, Promise<void>>();
+  private preference: ReturnType<InputPreference["read"]> = { id: null, persisted: true };
+  private attemptedPreferredPort: MIDIInput | null = null;
 
   private callbacks: InputCallbacks;
+  private preferenceStorage: InputPreference;
 
-  constructor(callbacks: InputCallbacks) {
+  constructor(callbacks: InputCallbacks, preferenceStorage: InputPreference) {
     this.callbacks = callbacks;
+    this.preferenceStorage = preferenceStorage;
   }
 
   getSnapshot = this.state.getSnapshot;
@@ -52,6 +62,7 @@ export class MidiInputs {
       const access = await navigator.requestMIDIAccess({ sysex: false });
       if (this.request !== request) return;
       this.access = access;
+      this.preference = this.preferenceStorage.read();
       access.addEventListener("statechange", this.refresh);
       this.refresh();
     } catch {
@@ -120,6 +131,11 @@ export class MidiInputs {
         ? input
         : { ...input, name: `${input.name} (${matches.indexOf(input) + 1})` };
     });
+    const preferred = inputs.find(({ id }) => id === this.preference.id);
+    const preferredPort = preferred && this.access.inputs.get(preferred.id);
+    // Ignore open/close events on this attachment, but allow a retry after a physical disconnect.
+    if (this.attemptedPreferredPort !== preferredPort) this.attemptedPreferredPort = null;
+
     let selection: Selection = previous.kind === "ready" ? previous.selection : { kind: "none" };
     if (
       current &&
@@ -128,19 +144,43 @@ export class MidiInputs {
     ) {
       this.detach();
       this.callbacks.select(null);
-      selection = { kind: "disconnected", input: selection.input };
+      selection =
+        selection.input.id === this.preference.id
+          ? { kind: "waiting" }
+          : { kind: "disconnected", input: selection.input };
+    } else if (
+      this.preference.id &&
+      !preferred &&
+      (selection.kind === "none" ||
+        (selection.kind === "failed" && selection.input.id === this.preference.id))
+    ) {
+      selection = { kind: "waiting" };
     }
+    const next: Ready = {
+      kind: "ready",
+      inputs,
+      selection,
+      preferencePersisted: this.preference.persisted,
+    };
     if (
-      previous.kind === "ready" &&
-      selection === previous.selection &&
-      inputs.length === previous.inputs.length &&
-      inputs.every(
+      previous.kind !== "ready" ||
+      selection !== previous.selection ||
+      inputs.length !== previous.inputs.length ||
+      inputs.some(
         (input, index) =>
-          input.id === previous.inputs[index].id && input.name === previous.inputs[index].name,
+          input.id !== previous.inputs[index].id || input.name !== previous.inputs[index].name,
       )
     )
-      return;
-    this.state.publish({ kind: "ready", inputs, selection });
+      this.state.publish(next);
+
+    if (
+      !this.active &&
+      preferred &&
+      preferredPort &&
+      preferredPort !== this.attemptedPreferredPort
+    ) {
+      void this.open({ input: preferred, port: preferredPort, state: next, source: "restore" });
+    }
   };
 
   select = (id: string) => {
@@ -149,7 +189,21 @@ export class MidiInputs {
     const input = state.inputs.find((candidate) => candidate.id === id);
     const port = input && this.access.inputs.get(input.id);
     if (!input || !port || port.state !== "connected" || this.active?.port === port) return;
+    return this.open({ input, port, state, source: "manual" });
+  };
 
+  private open({
+    input,
+    port,
+    state,
+    source,
+  }: {
+    input: Input;
+    port: MIDIInput;
+    state: Ready;
+    source: "manual" | "restore";
+  }) {
+    if (input.id === this.preference.id) this.attemptedPreferredPort = port;
     this.detach();
     const connection: Connection = {
       port,
@@ -173,23 +227,33 @@ export class MidiInputs {
         const latest = this.getSnapshot();
         if (latest.kind === "ready") {
           this.state.publish({ ...latest, selection: { kind: "failed", input } });
+          this.refresh();
         }
         return;
       }
       if (!this.isCurrent(connection)) return;
       const latest = this.getSnapshot();
       if (latest.kind !== "ready") return;
-      port.onmidimessage = connection.handler;
+      if (source === "manual") {
+        this.preference = { id: input.id, persisted: this.preferenceStorage.write(input.id) };
+        this.attemptedPreferredPort = port;
+      }
       this.callbacks.select(input.id);
-      this.state.publish({ ...latest, selection: { kind: "selected", input } });
+      port.onmidimessage = connection.handler;
+      this.state.publish({
+        ...latest,
+        selection: { kind: "selected", input },
+        preferencePersisted: this.preference.persisted,
+      });
     });
-  };
+  }
 
   dispose = () => {
     this.request = null;
     this.access?.removeEventListener("statechange", this.refresh);
     this.access = null;
     this.detach();
+    this.attemptedPreferredPort = null;
     this.callbacks.select(null);
     if (this.getSnapshot().kind !== "inactive") this.state.publish({ kind: "inactive" });
   };
