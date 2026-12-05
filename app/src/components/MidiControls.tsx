@@ -74,17 +74,13 @@ function describeInput(state: ReturnType<MidiInputs["getSnapshot"]>) {
     case "ready":
       switch (state.selection.kind) {
         case "waiting":
-          return savedInputUnavailable;
+          return "";
         case "disconnected":
           return `${state.selection.input.name} disconnected. Assignments are kept. Select an input to continue.${state.inputs.length ? "" : " No MIDI inputs are connected."}`;
         case "opening":
           return `Opening ${state.selection.input.name}…`;
-        case "failed": {
-          const savedId = state.preference.id;
-          const unavailable = savedId !== null && !state.inputs.some(({ id }) => id === savedId);
-          const error = `Could not open ${state.selection.input.name}. Select an input to try again.`;
-          return unavailable ? `${error} ${savedInputUnavailable}` : error;
-        }
+        case "failed":
+          return `Could not open ${state.selection.input.name}. Select an input to try again.`;
         case "selected": {
           const selected = state.selection.input;
           return `Listening to ${state.inputs.find(({ id }) => id === selected.id)?.name ?? selected.name}.`;
@@ -243,7 +239,12 @@ export function MidiControls({
       }
     }
   })();
-  const inputStatus = describeInput(inputState);
+  const savedId = ready ? inputState.preference.id : null;
+  const preferenceStatus =
+    ready && savedId !== null && !inputState.inputs.some(({ id }) => id === savedId)
+      ? savedInputUnavailable
+      : "";
+  const inputStatus = [describeInput(inputState), preferenceStatus].filter(Boolean).join(" ");
   const storageStatus = !persisted
     ? "Browser storage is unavailable. MIDI assignments will last for this session only."
     : ready && !inputState.preference.persisted

@@ -127,6 +127,7 @@ async function newPage({ initial = ["a"], seed = {}, ...options } = {}) {
           );
         },
         listening: (id) => Boolean(ports.get(id)?.onmidimessage),
+        connection: (id) => ports.get(id)?.connection,
         opens: (id) => attempts.get(id) ?? 0,
         audit: () => ({ requests, resumes }),
         fail: (id) => failNext.add(id),
@@ -332,6 +333,46 @@ try {
   console.log(
     "PASS absent input, exact-ID hotplug with hidden panel, isolation and manual-selection race",
   );
+
+  const unplugged = await newPage({ initial: ["b"], seed });
+  await openMidi(unplugged);
+  await unavailable(unplugged);
+  assert.equal(await opens(unplugged, "b"), 0, "a same-name input must not auto-connect");
+  await midi(unplugged, "hold", "b");
+  const chooser = unplugged.getByRole("combobox", { name: "MIDI input", exact: true });
+  await chooser.press("Enter");
+  await unplugged.getByRole("option", { name: "Studio Controller", exact: true }).press("Enter");
+  await chooser.and(unplugged.locator(":focus")).waitFor();
+  const assertAlternateStatus = async (outcome) => {
+    const combined = `${outcome} ${savedUnavailable}`;
+    await status(unplugged, combined).waitFor();
+    const live = unplugged.getByRole("status").filter({ hasText: outcome });
+    assert.equal((await live.innerText()).trim(), combined);
+  };
+  await assertAlternateStatus("Opening Studio Controller…");
+  assert.equal(await midi(unplugged, "connection", "b"), "pending");
+  assert.equal(await read(unplugged, preferenceKey), "a");
+  await midi(unplugged, "detach", "b");
+  await assertAlternateStatus(
+    "Studio Controller disconnected. Assignments are kept. Select an input to continue. No MIDI inputs are connected.",
+  );
+  assert.equal(await read(unplugged, preferenceKey), "a");
+  await button(unplugged, "MIDI").and(unplugged.locator(":focus")).waitFor();
+  assert(await chooser.isDisabled());
+
+  await midi(unplugged, "attach", "a");
+  await listening(unplugged, "Listening to Studio Controller.");
+  assert(await chooser.isEnabled());
+  await midi(unplugged, "finish", "b");
+  await unplugged.waitForFunction(() => window.testMidi.connection("b") === "closed");
+  assert.equal(await midi(unplugged, "listening", "b"), false);
+  assert.equal(await midi(unplugged, "listening", "a"), true);
+  assert.equal(await opens(unplugged, "a"), 1);
+  assert.equal(await read(unplugged, preferenceKey), "a");
+  await panel(unplugged).getByText("Channel 1, CC 17", { exact: true }).waitFor();
+  assert.equal(await status(unplugged, /Saved MIDI input is unavailable/).count(), 0);
+  await unplugged.context().close();
+  console.log("PASS saved input stays announced when an alternate unplugs during its pending open");
 
   const interrupted = await newPage({ initial: ["a", "b"], seed });
   await openMidi(interrupted);
