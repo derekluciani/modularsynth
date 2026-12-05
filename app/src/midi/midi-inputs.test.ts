@@ -312,7 +312,7 @@ describe("Web MIDI input lifecycle", () => {
       kind: "ready",
       inputs: [],
       selection: { kind: "none" },
-      preferencePersisted: true,
+      preference: { id: null, persisted: true },
     });
     inputs.dispose();
   });

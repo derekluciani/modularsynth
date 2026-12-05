@@ -46,6 +46,8 @@ const menuStyle =
   "bg-zinc-950 border-zinc-700 text-zinc-100 max-w-(--radix-select-content-available-width)";
 
 const describeSource = ({ channel, cc }: CcSource) => `Channel ${channel}, CC ${cc}`;
+const savedInputUnavailable =
+  "Saved MIDI input is unavailable. It will reconnect when it’s available.";
 
 function isVisibleFocusTarget(element: Element | null): element is HTMLElement {
   return (
@@ -72,13 +74,17 @@ function describeInput(state: ReturnType<MidiInputs["getSnapshot"]>) {
     case "ready":
       switch (state.selection.kind) {
         case "waiting":
-          return "Saved MIDI input is unavailable. It will reconnect when it’s available.";
+          return savedInputUnavailable;
         case "disconnected":
           return `${state.selection.input.name} disconnected. Assignments are kept. Select an input to continue.${state.inputs.length ? "" : " No MIDI inputs are connected."}`;
         case "opening":
           return `Opening ${state.selection.input.name}…`;
-        case "failed":
-          return `Could not open ${state.selection.input.name}. Select an input to try again.`;
+        case "failed": {
+          const savedId = state.preference.id;
+          const unavailable = savedId !== null && !state.inputs.some(({ id }) => id === savedId);
+          const error = `Could not open ${state.selection.input.name}. Select an input to try again.`;
+          return unavailable ? `${error} ${savedInputUnavailable}` : error;
+        }
         case "selected": {
           const selected = state.selection.input;
           return `Listening to ${state.inputs.find(({ id }) => id === selected.id)?.name ?? selected.name}.`;
@@ -240,7 +246,7 @@ export function MidiControls({
   const inputStatus = describeInput(inputState);
   const storageStatus = !persisted
     ? "Browser storage is unavailable. MIDI assignments will last for this session only."
-    : ready && !inputState.preferencePersisted
+    : ready && !inputState.preference.persisted
       ? "Browser storage is unavailable for the MIDI input selection. It won’t be remembered after reload."
       : "";
 

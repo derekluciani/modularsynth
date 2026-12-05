@@ -66,6 +66,7 @@ async function newPage({ initial = ["a"], seed = {}, ...options } = {}) {
       const failNext = new Set(fail ?? []);
       const holdNext = new Set();
       const pending = new Map();
+      const operationKey = (id, operation) => `${operation}:${id}`;
       const emit = (port) =>
         access.dispatchEvent(Object.assign(new Event("statechange"), { port }));
       const buildPort = (id) => ({
@@ -78,13 +79,16 @@ async function newPage({ initial = ["a"], seed = {}, ...options } = {}) {
           attempts.set(id, (attempts.get(id) ?? 0) + 1);
           this.connection = "pending";
           emit(this);
-          if (holdNext.delete(id)) await new Promise((resolve) => pending.set(id, resolve));
+          const key = operationKey(id, "open");
+          if (holdNext.delete(key)) await new Promise((resolve) => pending.set(key, resolve));
           if (failNext.delete(id)) throw new DOMException("Mock open failure", "InvalidStateError");
           this.connection = "open";
           emit(this);
           return this;
         },
         async close() {
+          const key = operationKey(id, "close");
+          if (holdNext.delete(key)) await new Promise((resolve) => pending.set(key, resolve));
           this.connection = "closed";
           emit(this);
           return this;
@@ -126,10 +130,11 @@ async function newPage({ initial = ["a"], seed = {}, ...options } = {}) {
         opens: (id) => attempts.get(id) ?? 0,
         audit: () => ({ requests, resumes }),
         fail: (id) => failNext.add(id),
-        hold: (id) => holdNext.add(id),
-        finish(id) {
-          pending.get(id)();
-          pending.delete(id);
+        hold: (id, operation = "open") => holdNext.add(operationKey(id, operation)),
+        finish(id, operation = "open") {
+          const key = operationKey(id, operation);
+          pending.get(key)();
+          pending.delete(key);
         },
         allowPermission: () => {
           denyPermission = false;
@@ -261,7 +266,19 @@ try {
   assert.equal(await opens(devices, "b"), 0, "a same-name input must not auto-connect");
   await midi(devices, "fail", "b");
   await chooseInput(devices);
-  await status(devices, /^Could not open Studio Controller/).waitFor();
+  const openError = "Could not open Studio Controller. Select an input to try again.";
+  const savedUnavailable =
+    "Saved MIDI input is unavailable. It will reconnect when it’s available.";
+  await status(devices, `${openError} ${savedUnavailable}`).waitFor();
+  await devices
+    .getByRole("status")
+    .filter({ hasText: openError })
+    .filter({ hasText: savedUnavailable })
+    .waitFor();
+  const input = devices.getByRole("combobox", { name: "MIDI input", exact: true });
+  assert(await input.isEnabled(), "chooser remains usable after an unsuccessful manual open");
+  await midi(devices, "repeat", "b");
+  assert.equal(await opens(devices, "b"), 1, "unsaved input must not auto-retry");
   assert.equal(await read(devices, preferenceKey), "a", "failed manual open must not save B");
   await midi(devices, "attach", "a");
   await listening(devices, "Listening to Studio Controller (2).");
@@ -315,6 +332,35 @@ try {
   console.log(
     "PASS absent input, exact-ID hotplug with hidden panel, isolation and manual-selection race",
   );
+
+  const interrupted = await newPage({ initial: ["a", "b"], seed });
+  await openMidi(interrupted);
+  await listening(interrupted, "Listening to Studio Controller (1).");
+  await midi(interrupted, "hold", "a", "close");
+  await midi(interrupted, "detach", "a");
+  await unavailable(interrupted);
+  await midi(interrupted, "attach", "a");
+  await status(interrupted, "Opening Studio Controller (2)…").waitFor();
+  assert.equal(await opens(interrupted, "a"), 1, "restore must wait for the old close");
+
+  await midi(interrupted, "hold", "b");
+  await midi(interrupted, "fail", "b");
+  await chooseInput(interrupted, "Studio Controller (1)");
+  await midi(interrupted, "repeat", "a");
+  await status(interrupted, "Opening Studio Controller (1)…").waitFor();
+  assert.equal(await midi(interrupted, "listening", "a"), false);
+  assert.equal(await read(interrupted, preferenceKey), "a");
+  await midi(interrupted, "finish", "b");
+  await midi(interrupted, "finish", "a", "close");
+  await listening(interrupted, "Listening to Studio Controller (2).");
+  assert.equal(await opens(interrupted, "a"), 2, "canceled restore did not use A’s attempt");
+  assert.equal(await opens(interrupted, "b"), 1, "B must not retry automatically");
+  assert.equal(await midi(interrupted, "listening", "a"), true);
+  assert.equal(await midi(interrupted, "listening", "b"), false);
+  assert.equal(await read(interrupted, preferenceKey), "a");
+  await panel(interrupted).getByText("Channel 1, CC 17", { exact: true }).waitFor();
+  await interrupted.context().close();
+  console.log("PASS queued restore resumes after an unsuccessful manual switch");
 
   const failures = await newPage({ initial: ["a", "b"], seed, fail: ["a"] });
   await openMidi(failures);

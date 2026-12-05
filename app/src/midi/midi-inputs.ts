@@ -3,6 +3,8 @@ import type { createInputPreference } from "./mapping-storage";
 import { createSnapshotStore } from "./store";
 
 type Input = { id: InputId; name: string };
+type InputPreference = ReturnType<typeof createInputPreference>;
+type Preference = ReturnType<InputPreference["read"]>;
 type Selection =
   | { kind: "none" | "waiting" }
   | { kind: "opening" | "selected" | "disconnected" | "failed"; input: Input };
@@ -10,10 +12,9 @@ type Ready = {
   kind: "ready";
   inputs: readonly Input[];
   selection: Selection;
-  preferencePersisted: boolean;
+  preference: Preference;
 };
 type InputState = { kind: "inactive" | "requesting" | "unavailable" | "blocked" } | Ready;
-type InputPreference = ReturnType<typeof createInputPreference>;
 
 type Access = Pick<MIDIAccess, "addEventListener" | "removeEventListener" | "inputs">;
 
@@ -34,7 +35,7 @@ export class MidiInputs {
   private request: symbol | null = null;
   private active: Connection | null = null;
   private portOperations = new WeakMap<MIDIInput, Promise<void>>();
-  private preference: ReturnType<InputPreference["read"]> = { id: null, persisted: true };
+  private preference: Preference = { id: null, persisted: true };
   private attemptedPreferredPort: MIDIInput | null = null;
 
   private callbacks: InputCallbacks;
@@ -160,7 +161,7 @@ export class MidiInputs {
       kind: "ready",
       inputs,
       selection,
-      preferencePersisted: this.preference.persisted,
+      preference: this.preference,
     };
     if (
       previous.kind !== "ready" ||
@@ -203,7 +204,6 @@ export class MidiInputs {
     state: Ready;
     source: "manual" | "restore";
   }) {
-    if (input.id === this.preference.id) this.attemptedPreferredPort = port;
     this.detach();
     const connection: Connection = {
       port,
@@ -218,6 +218,8 @@ export class MidiInputs {
     this.state.publish({ ...state, selection: { kind: "opening", input } });
     return this.queuePort(port, async () => {
       if (!this.isCurrent(connection)) return;
+      // A queued restore superseded by a manual choice must not use this attachment’s attempt.
+      if (input.id === this.preference.id) this.attemptedPreferredPort = port;
       connection.openStarted = true;
       try {
         await port.open();
@@ -243,7 +245,7 @@ export class MidiInputs {
       this.state.publish({
         ...latest,
         selection: { kind: "selected", input },
-        preferencePersisted: this.preference.persisted,
+        preference: this.preference,
       });
     });
   }
