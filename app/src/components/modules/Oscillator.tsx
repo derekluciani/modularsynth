@@ -8,16 +8,13 @@ import { hasSequencePitch } from "../../audio/patching";
 import { createOscillatorVoice } from "../../audio/sequencerAudio";
 import { Card, CardContent, CardHeader, CardTitle } from "../ui/card";
 import { Slider } from "../ui/slider";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
+import { createEnumControl, parseShape, SHAPE_OPTIONS } from "../../audio/enumModulation";
+import { ModulatedEnumSelect } from "./ModulatedEnumSelect";
 import { Label } from "../ui/label";
 
 interface OscillatorProps {
   id: string;
   name: string;
-}
-
-function isWaveform(value: unknown): value is Exclude<OscillatorType, "custom"> {
-  return value === "sine" || value === "square" || value === "sawtooth" || value === "triangle";
 }
 
 const pitchScale = logarithmicSlider({ min: 20, max: 3000 });
@@ -43,7 +40,13 @@ export const Oscillator: React.FC<OscillatorProps> = ({ id, name }) => {
     },
     typeof defaultValues?.freq === "number" ? defaultValues.freq : 440,
   );
-  const [type, setType] = useState(isWaveform(defaultValues?.type) ? defaultValues.type : "sine");
+  const [shape] = useState(() =>
+    createEnumControl({
+      initial: parseShape(defaultValues?.type) ?? "sine",
+      options: SHAPE_OPTIONS,
+      parse: parseShape,
+    }),
+  );
   const {
     value: level,
     setFromPatch: setLevelFromPatch,
@@ -60,20 +63,21 @@ export const Oscillator: React.FC<OscillatorProps> = ({ id, name }) => {
     const voice = createOscillatorVoice({
       context: audioCtx,
       frequency: freq,
-      waveform: type,
+      waveform: shape.getSnapshot().value,
       level,
     });
+    const unbind = shape.bind((value) => {
+      voice.osc.type = value;
+    });
     setNodes(voice);
-    return () => voice.dispose();
+    return () => {
+      unbind();
+      voice.dispose();
+    };
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [audioCtx]); // Only re-run if ctx changes (mount)
+  }, [audioCtx, shape]); // Only re-run if ctx changes (mount)
 
   // Handle parameter updates
-  useEffect(() => {
-    if (nodes) {
-      nodes.osc.type = type;
-    }
-  }, [type, nodes]);
 
   useEffect(() => {
     if (nodes && audioCtx) {
@@ -89,15 +93,11 @@ export const Oscillator: React.FC<OscillatorProps> = ({ id, name }) => {
 
   // Refs for state access in moduleDef without triggering re-memoization
   const freqRef = useRef(freq);
-  const typeRef = useRef(type);
   const levelRef = useRef(level);
 
   useEffect(() => {
     freqRef.current = freq;
   }, [freq]);
-  useEffect(() => {
-    typeRef.current = type;
-  }, [type]);
   useEffect(() => {
     levelRef.current = level;
   }, [level]);
@@ -117,23 +117,24 @@ export const Oscillator: React.FC<OscillatorProps> = ({ id, name }) => {
               output: nodes.output,
             },
             sequencePorts: nodes.sequencePorts,
+            enumDestination: shape,
             params: {
               pitch: nodes.osc.frequency,
               level: nodes.gain.gain,
             },
             getState: () => ({
               freq: freqRef.current,
-              type: typeRef.current,
+              type: shape.getManual(),
               level: levelRef.current,
             }),
             setState: ({ freq, type, level }: Record<string, unknown>) => {
               if (typeof freq === "number" && Number.isFinite(freq)) setFreqFromPatch(freq);
-              if (isWaveform(type)) setType(type);
+              shape.setManual(type);
               if (typeof level === "number" && Number.isFinite(level)) setLevelFromPatch(level);
             },
           }
         : null,
-    [nodes, setFreqFromPatch, setLevelFromPatch],
+    [nodes, setFreqFromPatch, setLevelFromPatch, shape],
   );
 
   // Register module
@@ -181,26 +182,12 @@ export const Oscillator: React.FC<OscillatorProps> = ({ id, name }) => {
           <Slider {...levelSlider} className="[&_.absolute]:bg-osc" />
         </div>
 
-        {/* Shape */}
-        <div className="space-y-2">
-          <Label className="text-xs text-zinc-400">Shape</Label>
-          <Select
-            value={type}
-            onValueChange={(value) => {
-              if (isWaveform(value)) setType(value);
-            }}
-          >
-            <SelectTrigger className="h-8 w-28 text-xs bg-zinc-950 border-zinc-800 text-zinc-100">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent className="bg-zinc-950 border-zinc-800 text-zinc-100">
-              <SelectItem value="sine">Sine</SelectItem>
-              <SelectItem value="square">Square</SelectItem>
-              <SelectItem value="sawtooth">Sawtooth</SelectItem>
-              <SelectItem value="triangle">Triangle</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
+        <ModulatedEnumSelect
+          control={shape}
+          moduleName={name}
+          label="Shape"
+          options={SHAPE_OPTIONS}
+        />
       </CardContent>
     </Card>
   );

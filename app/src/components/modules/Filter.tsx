@@ -7,7 +7,12 @@ import { useContinuousParameter } from "../../midi/useContinuousParameter";
 import { DEFAULT_PATCH } from "../../audio/defaultPatch";
 import { Card, CardContent, CardHeader, CardTitle } from "../ui/card";
 import { Slider } from "../ui/slider";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
+import {
+  createEnumControl,
+  parseFilterType,
+  FILTER_TYPE_OPTIONS,
+} from "../../audio/enumModulation";
+import { ModulatedEnumSelect } from "./ModulatedEnumSelect";
 import { Label } from "../ui/label";
 
 interface FilterProps {
@@ -15,20 +20,12 @@ interface FilterProps {
   name: string;
 }
 
-interface FilterState {
-  cutoff?: number;
-  res?: number;
-  type?: BiquadFilterType;
-}
-
 const cutoffScale = logarithmicSlider({ min: FILTER_CUTOFF_MIN_HZ, max: 20000 });
 const resonanceScale = logarithmicSlider({ min: 0.1, max: 20 });
 
 export const Filter: React.FC<FilterProps> = ({ id, name }) => {
   const { audioCtx } = useAudioContext();
-  const defaultValues =
-    (DEFAULT_PATCH.modules[id as keyof typeof DEFAULT_PATCH.modules] as unknown as FilterState) ||
-    {};
+  const defaultValues = DEFAULT_PATCH.modules[id];
 
   const {
     value: cutoff,
@@ -36,7 +33,7 @@ export const Filter: React.FC<FilterProps> = ({ id, name }) => {
     slider: cutoffSlider,
   } = useContinuousParameter(
     { moduleId: id, moduleName: name, parameterId: "cutoff", label: "Cutoff", scale: cutoffScale },
-    defaultValues.cutoff ?? 1000,
+    typeof defaultValues?.cutoff === "number" ? defaultValues.cutoff : 1000,
   );
   const {
     value: res,
@@ -50,10 +47,14 @@ export const Filter: React.FC<FilterProps> = ({ id, name }) => {
       label: "Resonance",
       scale: resonanceScale,
     },
-    defaultValues.res ?? 1,
+    typeof defaultValues?.res === "number" ? defaultValues.res : 1,
   );
-  const [type, setType] = useState<BiquadFilterType>(
-    (defaultValues.type as BiquadFilterType) ?? "lowpass",
+  const [filterType] = useState(() =>
+    createEnumControl({
+      initial: parseFilterType(defaultValues?.type) ?? "lowpass",
+      options: FILTER_TYPE_OPTIONS,
+      parse: parseFilterType,
+    }),
   );
 
   const [nodes, setNodes] = useState<{
@@ -65,23 +66,20 @@ export const Filter: React.FC<FilterProps> = ({ id, name }) => {
     if (!audioCtx) return;
 
     const filter = audioCtx.createBiquadFilter();
-    filter.type = type;
+    const unbind = filterType.bind((value) => {
+      filter.type = value;
+    });
     filter.Q.value = res;
     const cutoffControl = createFilterCutoffControl({ filter, initialCutoffHz: cutoff });
     setNodes({ filter, cutoffControl });
 
     return () => {
+      unbind();
       cutoffControl.dispose();
       filter.disconnect();
     };
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [audioCtx]);
-
-  useEffect(() => {
-    if (nodes) {
-      nodes.filter.type = type;
-    }
-  }, [type, nodes]);
+  }, [audioCtx, filterType]);
 
   useEffect(() => {
     nodes?.cutoffControl.setCutoff(cutoff);
@@ -96,7 +94,6 @@ export const Filter: React.FC<FilterProps> = ({ id, name }) => {
   // Refs for state access in moduleDef
   const cutoffRef = useRef(cutoff);
   const resRef = useRef(res);
-  const typeRef = useRef(type);
 
   useEffect(() => {
     cutoffRef.current = cutoff;
@@ -104,9 +101,6 @@ export const Filter: React.FC<FilterProps> = ({ id, name }) => {
   useEffect(() => {
     resRef.current = res;
   }, [res]);
-  useEffect(() => {
-    typeRef.current = type;
-  }, [type]);
 
   const moduleDef = useMemo(
     () =>
@@ -125,21 +119,20 @@ export const Filter: React.FC<FilterProps> = ({ id, name }) => {
               cutoff: nodes.cutoffControl.modulationInput,
               resonance: nodes.filter.Q,
             },
+            enumDestination: filterType,
             getState: () => ({
               cutoff: cutoffRef.current,
               res: resRef.current,
-              type: typeRef.current,
+              type: filterType.getManual(),
             }),
-            setState: (state: Record<string, unknown>) => {
-              const s = state as unknown as FilterState;
-              if (typeof s.cutoff === "number" && Number.isFinite(s.cutoff))
-                setCutoffFromPatch(s.cutoff);
-              if (typeof s.res === "number" && Number.isFinite(s.res)) setResFromPatch(s.res);
-              if (s.type !== undefined) setType(s.type);
+            setState: ({ cutoff, res, type }: Record<string, unknown>) => {
+              if (typeof cutoff === "number" && Number.isFinite(cutoff)) setCutoffFromPatch(cutoff);
+              if (typeof res === "number" && Number.isFinite(res)) setResFromPatch(res);
+              filterType.setManual(type);
             },
           }
         : null,
-    [nodes, setCutoffFromPatch, setResFromPatch],
+    [nodes, setCutoffFromPatch, setResFromPatch, filterType],
   );
 
   useAudioModule(id, moduleDef);
@@ -168,19 +161,12 @@ export const Filter: React.FC<FilterProps> = ({ id, name }) => {
           <Slider {...resonanceSlider} className="[&_.absolute]:bg-filter" />
         </div>
 
-        <div className="space-y-2">
-          <Label className="text-xs text-zinc-400">Type</Label>
-          <Select value={type} onValueChange={(v) => setType(v as BiquadFilterType)}>
-            <SelectTrigger className="h-8 w-28 text-xs bg-zinc-950 border-zinc-800 text-zinc-100">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent className="bg-zinc-950 border-zinc-800 text-zinc-100">
-              <SelectItem value="lowpass">Lowpass</SelectItem>
-              <SelectItem value="bandpass">Bandpass</SelectItem>
-              <SelectItem value="highpass">Highpass</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
+        <ModulatedEnumSelect
+          control={filterType}
+          moduleName={name}
+          label="Type"
+          options={FILTER_TYPE_OPTIONS}
+        />
       </CardContent>
     </Card>
   );

@@ -1,5 +1,7 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
-import { createPatchConnections, hasSequencePitch } from "./patching";
+import { createPatchConnections, enumCableError, hasSequencePitch } from "./patching";
+import { parsePatch } from "./parsePatch";
+import { preparePatchLoad } from "./patchLoad";
 import { createSequencerRouting } from "./sequencerAudio";
 import { createSequencerTransport } from "./sequencerTransport";
 import type { AudioModuleRegistryItem } from "./types";
@@ -255,4 +257,128 @@ it("routes independent voices, removes only the last cable's track, and keeps ot
   cables.clear();
   expect(drone.ports.gate.value).toBe(1);
   expect(transport.getSnapshot().tracks).toEqual([]);
+});
+
+it("only connects LFO and Random output to an unoccupied enum port", () => {
+  const { cables, connect, makeModule } = setup();
+  const { module: osc } = makeModule("osc-1", "Oscillator");
+  const detach = vi.fn();
+  const attach = vi.fn(() => detach);
+  osc.enumDestination = { connect: attach };
+  for (const type of [
+    "Oscillator",
+    "Sequencer",
+    "Delay",
+    "Filter",
+    "Amp",
+    "AudioOut",
+    "Distortion",
+  ] satisfies AudioModuleRegistryItem["type"][]) {
+    const { module } = makeModule(type, type);
+    expect(connect(module, osc, "shape")).toBe(false);
+  }
+  const { module: lfo, node } = makeModule("lfo-1", "LFO");
+  const { module: random, node: randomNode } = makeModule("random", "Random");
+  lfo.outputs.other = node;
+  const route = {
+    sourceModule: lfo,
+    sourceNodeName: "other",
+    destModule: osc,
+    destInputName: "shape",
+  };
+  expect(cables.connect(route)).toBe(false);
+  expect(connect(lfo, osc, "shape")).toBe(true);
+  expect(connect(lfo, osc, "shape")).toBe(false);
+  expect(connect(random, osc, "shape")).toBe(false);
+  expect(attach).toHaveBeenCalledExactlyOnceWith(node);
+  expect(node.onConnect).not.toHaveBeenCalled();
+  expect(cables.getConnections()[0].isParam).toBe(false);
+  cables.removeModule(lfo.id);
+  expect(detach).toHaveBeenCalledOnce();
+  expect(connect(random, osc, "shape")).toBe(true);
+  expect(attach).toHaveBeenLastCalledWith(randomNode);
+  cables.clear();
+  expect(detach).toHaveBeenCalledTimes(2);
+});
+
+it("allows LFO Shape chains, but rejects self-patches and closing a cycle", () => {
+  const { cables, connect, makeModule } = setup();
+  const lfo = (id: string) => ({
+    ...makeModule(id, "LFO").module,
+    enumDestination: { connect: vi.fn(() => vi.fn()) },
+  });
+  const a = lfo("lfo-1");
+  const b = lfo("lfo-2");
+  const c = lfo("lfo-3");
+  const shapeError = (sourceModule: AudioModuleRegistryItem, destModule: AudioModuleRegistryItem) =>
+    enumCableError(
+      { sourceModule, sourceNodeName: "output", destModule, destInputName: "shape" },
+      cables.getConnections(),
+    );
+  expect(shapeError(a, a)).toBe("loop");
+  expect(connect(a, a, "shape")).toBe(false);
+  expect(connect(a, b, "shape")).toBe(true);
+  expect(connect(b, c, "shape")).toBe(true);
+  expect(shapeError(c, a)).toBe("loop");
+  expect(connect(c, a, "shape")).toBe(false);
+  cables.disconnect(cables.getConnections()[0].id);
+  expect(connect(c, a, "shape")).toBe(true);
+  cables.clear();
+});
+
+it("round-trips the manual fallback and prefilters invalid enum routes without waiting for rejected Random cables", () => {
+  const { makeModule } = setup();
+  const port = { connect: vi.fn(() => vi.fn()) };
+  const { module: osc } = makeModule("osc-1", "Oscillator");
+  const { module: a } = makeModule("lfo-1", "LFO");
+  const { module: b } = makeModule("lfo-2", "LFO");
+  const { module: filter } = makeModule("filter-1", "Filter");
+  const { module: amp } = makeModule("amp", "Amp");
+  const { module: random } = makeModule("random", "Random");
+  for (const mod of [osc, a, b, filter]) mod.enumDestination = port;
+  random.outputs = {}; // registered, but hasn't received its worklet node
+  const modules = Object.fromEntries([osc, a, b, filter, amp, random].map((mod) => [mod.id, mod]));
+  const output = (sourceId: string, destId: string, destInput: string) => ({
+    sourceId,
+    sourceNode: "output",
+    destId,
+    destInput,
+  });
+  const audio = output("osc-1", "amp", "input");
+  const shape = output("lfo-1", "lfo-2", "shape");
+  const filterType = output("random", "filter-1", "type");
+  const patch = parsePatch(
+    JSON.parse(
+      JSON.stringify({
+        name: "Enum routes",
+        patchID: 1,
+        modules: { "lfo-2": { type: "triangle" }, "filter-1": { type: "highpass" } },
+        connections: [
+          audio,
+          shape,
+          output("lfo-2", "lfo-1", "shape"),
+          output("osc-1", "filter-1", "type"),
+          output("random", "lfo-2", "shape"),
+        ],
+      }),
+    ),
+  );
+  if (!patch) throw new Error("Patch did not round-trip");
+  expect(patch.modules).toEqual({
+    "lfo-2": { type: "triangle" },
+    "filter-1": { type: "highpass" },
+  });
+  expect(preparePatchLoad(patch, modules)).toEqual({
+    kind: "prepared",
+    connections: [audio, shape],
+    needsRandomAudio: false,
+  });
+  expect(
+    preparePatchLoad({ ...patch, connections: [...patch.connections, filterType] }, modules),
+  ).toEqual({
+    kind: "prepared",
+    connections: [audio, shape, filterType],
+    needsRandomAudio: true,
+  });
+  expect(port.connect).not.toHaveBeenCalled();
 });

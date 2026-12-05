@@ -1,3 +1,4 @@
+import type { EnumDestination } from "./enumModulation";
 import type { OscillatorId } from "./sequencerPattern";
 import type { createSequencerTransport } from "./sequencerTransport";
 
@@ -29,6 +30,7 @@ export interface AudioModuleRegistryItem {
   params: Record<string, AudioParam>;
   getState: () => Record<string, unknown>;
   setState: (state: Record<string, unknown>) => void;
+  enumDestination?: EnumDestination;
   sequencePorts?:
     | {
         kind: "source";

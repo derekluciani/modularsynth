@@ -6,7 +6,8 @@ import { useContinuousParameter } from "../../midi/useContinuousParameter";
 import { DEFAULT_PATCH } from "../../audio/defaultPatch";
 import { Card, CardContent, CardHeader, CardTitle } from "../ui/card";
 import { Slider } from "../ui/slider";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
+import { createEnumControl, parseShape, SHAPE_OPTIONS } from "../../audio/enumModulation";
+import { ModulatedEnumSelect } from "./ModulatedEnumSelect";
 import { Label } from "../ui/label";
 
 interface LFOProps {
@@ -14,19 +15,12 @@ interface LFOProps {
   name: string;
 }
 
-interface LFOState {
-  freq?: number;
-  amount?: number;
-  type?: OscillatorType;
-}
-
 const rateScale = logarithmicSlider({ min: 0.1, max: 12 });
 const amountScale = logarithmicSlider({ min: 0.001, max: 1000, zero: true });
 
 export const LFO: React.FC<LFOProps> = ({ id, name }) => {
   const { audioCtx } = useAudioContext();
-  const defaultValues =
-    (DEFAULT_PATCH.modules[id as keyof typeof DEFAULT_PATCH.modules] as unknown as LFOState) || {};
+  const defaultValues = DEFAULT_PATCH.modules[id];
 
   const {
     value: freq,
@@ -34,7 +28,7 @@ export const LFO: React.FC<LFOProps> = ({ id, name }) => {
     slider: rateSlider,
   } = useContinuousParameter(
     { moduleId: id, moduleName: name, parameterId: "freq", label: "Rate", scale: rateScale },
-    defaultValues.freq ?? 1,
+    typeof defaultValues?.freq === "number" ? defaultValues.freq : 1,
   );
   const {
     value: amount,
@@ -42,28 +36,20 @@ export const LFO: React.FC<LFOProps> = ({ id, name }) => {
     slider: amountSlider,
   } = useContinuousParameter(
     { moduleId: id, moduleName: name, parameterId: "amount", label: "Amount", scale: amountScale },
-    defaultValues.amount ?? 0.5,
+    typeof defaultValues?.amount === "number" ? defaultValues.amount : 0.5,
   );
-  const [type, setType] = useState<OscillatorType>(
-    (defaultValues.type as OscillatorType) ?? "sine",
+  const [shape] = useState(() =>
+    createEnumControl({
+      initial: parseShape(defaultValues?.type) ?? "sine",
+      options: SHAPE_OPTIONS,
+      parse: parseShape,
+    }),
   );
-
-  // LFOs typically output a signal between -1 and 1.
-  // We need a gain node to potentially scale this, but usually the LFO module itself just outputs the raw wave
-  // and the destination (modulation target) or an attenuator handles depth.
-  // However, standard practice in some modular synths is to have an output level.
-  // The requirements say: "LFO 1-2: OscillatorNode + GainNode".
-  // But the parameters list only shows Freq and Shape.
-  // Let's check if there is an 'Amount' or 'Level' param for LFO in requirements...
-  // Requirement table: LFO | Freq (Hz) | Shape. No Level.
-  // But "LFO 1-2 | OscillatorNode + GainNode" implies a gain node is used, likely for standardizing output or buffering?
-  // We'll just use a unity gain node as output to be safe and consistent.
 
   const [nodes, setNodes] = useState<{
     osc: OscillatorNode;
     gain: GainNode;
   } | null>(null);
-  const nodesRef = useRef<{ osc: OscillatorNode; gain: GainNode } | null>(null);
 
   useEffect(() => {
     if (!audioCtx) return;
@@ -71,7 +57,9 @@ export const LFO: React.FC<LFOProps> = ({ id, name }) => {
     const osc = audioCtx.createOscillator();
     const gain = audioCtx.createGain();
 
-    osc.type = type;
+    const unbind = shape.bind((value) => {
+      osc.type = value;
+    });
     osc.frequency.value = freq;
     gain.gain.value = amount;
 
@@ -79,22 +67,16 @@ export const LFO: React.FC<LFOProps> = ({ id, name }) => {
     osc.connect(gain);
     osc.start();
 
-    nodesRef.current = { osc, gain };
     setNodes({ osc, gain });
 
     return () => {
+      unbind();
       osc.stop();
       osc.disconnect();
       gain.disconnect();
     };
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [audioCtx]);
-
-  useEffect(() => {
-    if (nodes) {
-      nodes.osc.type = type;
-    }
-  }, [type, nodes]);
+  }, [audioCtx, shape]);
 
   useEffect(() => {
     if (nodes && audioCtx) {
@@ -111,7 +93,6 @@ export const LFO: React.FC<LFOProps> = ({ id, name }) => {
   // Refs for state access in moduleDef
   const freqRef = useRef(freq);
   const amountRef = useRef(amount);
-  const typeRef = useRef(type);
 
   useEffect(() => {
     freqRef.current = freq;
@@ -119,9 +100,6 @@ export const LFO: React.FC<LFOProps> = ({ id, name }) => {
   useEffect(() => {
     amountRef.current = amount;
   }, [amount]);
-  useEffect(() => {
-    typeRef.current = type;
-  }, [type]);
 
   const moduleDef = useMemo(
     () =>
@@ -138,21 +116,20 @@ export const LFO: React.FC<LFOProps> = ({ id, name }) => {
               frequency: nodes.osc.frequency,
               amount: nodes.gain.gain,
             },
+            enumDestination: shape,
             getState: () => ({
               freq: freqRef.current,
               amount: amountRef.current,
-              type: typeRef.current,
+              type: shape.getManual(),
             }),
-            setState: (state: Record<string, unknown>) => {
-              const s = state as unknown as LFOState;
-              if (typeof s.freq === "number" && Number.isFinite(s.freq)) setFreqFromPatch(s.freq);
-              if (typeof s.amount === "number" && Number.isFinite(s.amount))
-                setAmountFromPatch(s.amount);
-              if (s.type !== undefined) setType(s.type);
+            setState: ({ freq, amount, type }: Record<string, unknown>) => {
+              if (typeof freq === "number" && Number.isFinite(freq)) setFreqFromPatch(freq);
+              if (typeof amount === "number" && Number.isFinite(amount)) setAmountFromPatch(amount);
+              shape.setManual(type);
             },
           }
         : null,
-    [nodes, setFreqFromPatch, setAmountFromPatch],
+    [nodes, setFreqFromPatch, setAmountFromPatch, shape],
   );
   useAudioModule(id, moduleDef);
 
@@ -186,20 +163,12 @@ export const LFO: React.FC<LFOProps> = ({ id, name }) => {
           <Slider {...amountSlider} className="[&_.absolute]:bg-lfo" />
         </div>
 
-        <div className="space-y-2">
-          <Label className="text-xs text-zinc-400">Shape</Label>
-          <Select value={type} onValueChange={(v) => setType(v as OscillatorType)}>
-            <SelectTrigger className="h-8 w-28 text-xs bg-zinc-950 border-zinc-800 text-zinc-100">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent className="bg-zinc-950 border-zinc-800 text-zinc-100">
-              <SelectItem value="sine">Sine</SelectItem>
-              <SelectItem value="square">Square</SelectItem>
-              <SelectItem value="sawtooth">Sawtooth</SelectItem>
-              <SelectItem value="triangle">Triangle</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
+        <ModulatedEnumSelect
+          control={shape}
+          moduleName={name}
+          label="Shape"
+          options={SHAPE_OPTIONS}
+        />
       </CardContent>
     </Card>
   );

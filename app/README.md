@@ -15,6 +15,16 @@ Choose **Load → Melody + Drone**, press **Play** on the Sequencer to hear the 
 
 Tracks share BPM and transport but have separate step rates, loop lengths, and gate lengths. Click a step, select a note and octave or **Rest**, then choose **Save** to commit it. **Mute** silences the track without stopping it. **Solo** lets one track play on its own, even if it is muted. Patches save each track’s Mute setting, but never Solo or playback state.
 
+## Shape and Type modulation
+
+In **Connect modules**, patch an LFO or Random output to an oscillator or LFO's **Shape**, or a filter's **Type**. The source's output level (after its Amount or Level control) selects the current option. Each dropdown accepts one cable; LFO Shape routes cannot loop. Remove the cable to restore the manual choice. Save and Export keep the cable and the manual choice, not the current modulated option.
+
+With the dev server running and Playwright's Chromium installed, run from `app/`:
+
+```sh
+node scripts/enum-modulation.browser.mjs /path/to/playwright/index.mjs http://localhost:5173/
+```
+
 ## MIDI Learn
 
 On a secure page in a browser that supports Web MIDI, select **MIDI** in the header and choose a connected input. The button is hidden in narrow layouts. Select **Learn**, choose a synth parameter, then move a knob or fader that sends an absolute MIDI CC. MIDI permission does not start audio.

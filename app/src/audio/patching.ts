@@ -36,6 +36,64 @@ interface CablePorts {
   destInputName: Connection["destInputName"];
 }
 
+export function getEnumPort(module: AudioModuleRegistryItem) {
+  const control = module.enumDestination;
+  if (!control) return;
+  switch (module.type) {
+    case "Oscillator":
+    case "LFO":
+      return { name: "shape", label: "Shape", control };
+    case "Filter":
+      return { name: "type", label: "Type", control };
+  }
+}
+
+export function cableEndpoints({
+  sourceModule,
+  sourceNodeName,
+  destModule,
+  destInputName,
+}: CablePorts) {
+  return {
+    sourceModuleId: sourceModule.id,
+    sourceNodeName,
+    destModuleId: destModule.id,
+    destInputName,
+  };
+}
+
+type CableEndpoints = ReturnType<typeof cableEndpoints>;
+
+export function enumCableError(ports: CablePorts, connections: readonly CableEndpoints[]) {
+  const { sourceModule, sourceNodeName, destModule, destInputName } = ports;
+  if (getEnumPort(destModule)?.name !== destInputName) return;
+  if (
+    (sourceModule.type !== "LFO" && sourceModule.type !== "Random") ||
+    sourceNodeName !== "output"
+  )
+    return "unsupported-source";
+
+  if (
+    connections.some(
+      (cable) => cable.destModuleId === destModule.id && cable.destInputName === destInputName,
+    )
+  ) {
+    return "occupied";
+  }
+
+  if (sourceModule.type !== "LFO" || destModule.type !== "LFO") return;
+  // Each Shape input has at most one cable, so walk upstream from the proposed source.
+  const visited = new Set([destModule.id]);
+  let upstream: string | undefined = sourceModule.id;
+  while (upstream !== undefined) {
+    if (visited.has(upstream)) return "loop";
+    visited.add(upstream);
+    upstream = connections.find(
+      (cable) => cable.destModuleId === upstream && cable.destInputName === "shape",
+    )?.sourceModuleId;
+  }
+}
+
 export const SEQUENCE_OUTPUTS = { pitch: "Pitch", gate: "Gate" };
 export const SEQUENCE_INPUTS = { sequencePitch: "Sequence Pitch", gate: "Gate" };
 
@@ -70,6 +128,9 @@ function sequenceRoute({ sourceModule, sourceNodeName, destModule, destInputName
 }
 
 export function allowsCable(ports: CablePorts) {
+  if (getEnumPort(ports.destModule)?.name === ports.destInputName) {
+    return enumCableError(ports, []) === undefined;
+  }
   return ports.sourceModule.type === "Sequencer"
     ? sequenceRoute(ports) !== undefined
     : !Object.hasOwn(SEQUENCE_INPUTS, ports.destInputName);
@@ -78,18 +139,16 @@ export function allowsCable(ports: CablePorts) {
 export function createPatchConnections() {
   const cables = new Map<string, { connection: Connection; detach: () => void }>();
 
+  const getConnections = () => Array.from(cables.values(), ({ connection }) => connection);
+
   const connect = (ports: CablePorts) => {
-    if (!allowsCable(ports)) return false;
     const { sourceModule, sourceNodeName, destModule, destInputName } = ports;
+    const enumPort = getEnumPort(destModule);
+    const enumControl = enumPort?.name === destInputName ? enumPort.control : undefined;
+    if (enumControl ? enumCableError(ports, getConnections()) : !allowsCable(ports)) return false;
     const id = JSON.stringify([sourceModule.id, sourceNodeName, destModule.id, destInputName]);
     if (cables.has(id)) return false;
-    const connection = {
-      id,
-      sourceModuleId: sourceModule.id,
-      sourceNodeName,
-      destModuleId: destModule.id,
-      destInputName,
-    };
+    const connection = { id, ...cableEndpoints(ports) };
 
     if (sourceModule.type === "Sequencer") {
       try {
@@ -104,16 +163,23 @@ export function createPatchConnections() {
       }
     }
 
-    const source = sourceModule.outputs[sourceNodeName];
+    const source = Object.hasOwn(sourceModule.outputs, sourceNodeName)
+      ? sourceModule.outputs[sourceNodeName]
+      : undefined;
     if (!source) {
       console.error(`Source node '${sourceNodeName}' not found in module '${sourceModule.id}'`);
       return false;
     }
 
-    const param = destModule.params[destInputName];
-    const input = param ? undefined : destModule.inputs[destInputName];
-
     try {
+      if (enumControl) {
+        const detach = enumControl.connect(source);
+        cables.set(id, { connection: { ...connection, isParam: false }, detach });
+        return true;
+      }
+
+      const param = destModule.params[destInputName];
+      const input = param ? undefined : destModule.inputs[destInputName];
       let detach: () => void;
       if (param) {
         if (sourceModule.type === "LFO" && isAmplitudeParam(destModule, destInputName)) {
@@ -162,7 +228,7 @@ export function createPatchConnections() {
   return {
     connect,
     disconnect,
-    getConnections: () => Array.from(cables.values(), ({ connection }) => connection),
+    getConnections,
     removeModule: (moduleId: string) => {
       const previousSize = cables.size;
       for (const [id, { connection }] of cables) {
