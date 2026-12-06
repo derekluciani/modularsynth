@@ -1,5 +1,14 @@
 import { decodeControlChange, MAX_CC_VALUE, sameSource, type InputId } from "./cc";
-import { conflictsWith, type Assignment, type createMappingStorage } from "./mapping-storage";
+import {
+  availableProfiles,
+  conflictsWith,
+  DEFAULT_PROFILE_ID,
+  validateProfileName,
+  type Assignment,
+  type createMappingStorage,
+  type CustomProfile,
+  type DeviceProfiles,
+} from "./mapping-storage";
 import type { MidiControl, Target, TargetId } from "./parameter";
 import { createSnapshotStore } from "./store";
 
@@ -9,7 +18,22 @@ type LearnState =
   | { kind: "conflict"; next: Assignment; replaced: readonly Assignment[] }
   | { kind: "learned" | "removed"; assignment: Assignment };
 
+type ProfileOption = Pick<ReturnType<typeof availableProfiles>[number], "id" | "name">;
+export type ProfileSelection = {
+  // A new scope for each activation, including reconnects to the same input and profile.
+  scope: symbol;
+  active: ProfileOption;
+  options: readonly ProfileOption[];
+};
+
+type ProfileEdit = { kind: "create" | "duplicate" | "rename"; name: string } | { kind: "delete" };
+type ProfileEditResult = { kind: "saved" | "stale" } | { kind: "invalid-name"; message: string };
+
+type MappingStorage = ReturnType<typeof createMappingStorage>;
+type StoredProfiles = ReturnType<MappingStorage["read"]>;
+
 type LearnSnapshot = {
+  profile: ProfileSelection | null;
   targets: readonly Target[];
   assignments: readonly Assignment[];
   learn: LearnState;
@@ -28,15 +52,16 @@ export class MidiLearn {
   private controls = new Map<TargetId, MidiControl>();
   private pickups = new Map<TargetId, Pickup>();
   private state = createSnapshotStore<LearnSnapshot>({
+    profile: null,
     targets: [],
     assignments: [],
     learn: { kind: "idle" },
     persisted: true,
   });
 
-  private storage: ReturnType<typeof createMappingStorage>;
+  private storage: MappingStorage;
 
-  constructor(storage: ReturnType<typeof createMappingStorage>) {
+  constructor(storage: MappingStorage) {
     this.storage = storage;
   }
 
@@ -68,11 +93,98 @@ export class MidiLearn {
   selectInput = (input: InputId | null) => {
     this.input = input;
     this.pickups.clear();
-    this.update({
-      ...(input ? this.storage.read(input) : { assignments: [], persisted: true }),
-      learn: { kind: "idle" },
-    });
+    if (input) this.publishProfiles(this.storage.read(input), Symbol(), { kind: "idle" });
+    else this.update({ profile: null, assignments: [], persisted: true, learn: { kind: "idle" } });
   };
+
+  private publishProfiles(
+    { profiles, persisted }: StoredProfiles,
+    scope: symbol,
+    learn: LearnState,
+  ) {
+    const options = availableProfiles(profiles);
+    const active = options.find(({ id }) => id === profiles.activeId) ?? options[0];
+    this.update({
+      profile: { scope, options, active },
+      assignments: active.assignments,
+      persisted,
+      learn,
+    });
+  }
+
+  private activateProfiles(profiles: DeviceProfiles) {
+    if (!this.input) return;
+    this.pickups.clear();
+    this.publishProfiles(this.storage.write(this.input, profiles), Symbol(), { kind: "idle" });
+  }
+
+  selectProfile(scope: symbol, id: string) {
+    const { profile } = this.getSnapshot();
+    if (!this.input || profile?.scope !== scope || profile.active.id === id) return;
+    const next = profile.options.find((option) => option.id === id);
+    if (next)
+      this.activateProfiles({ ...this.storage.read(this.input).profiles, activeId: next.id });
+  }
+
+  editProfile(scope: symbol, edit: ProfileEdit): ProfileEditResult {
+    const input = this.input;
+    const { profile, assignments, learn } = this.getSnapshot();
+    if (!input || profile?.scope !== scope) return { kind: "stale" };
+    const id = profile.active.id === DEFAULT_PROFILE_ID ? undefined : profile.active.id;
+    if ((edit.kind === "delete" || edit.kind === "rename") && id === undefined) {
+      return { kind: "stale" };
+    }
+    const { profiles } = this.storage.read(input);
+    if (edit.kind === "delete") {
+      this.activateProfiles({
+        ...profiles,
+        activeId: DEFAULT_PROFILE_ID,
+        customProfiles: profiles.customProfiles.filter((custom) => custom.id !== id),
+      });
+      return { kind: "saved" };
+    }
+
+    const name = edit.name.trim();
+    const message = validateProfileName(profiles, name, edit.kind === "rename" ? id : undefined);
+    if (message) return { kind: "invalid-name", message };
+    if (edit.kind === "rename") {
+      const next = {
+        ...profiles,
+        customProfiles: profiles.customProfiles.map((custom) =>
+          custom.id === id ? { ...custom, name } : custom,
+        ),
+      };
+      this.publishProfiles(this.storage.write(input, next), scope, learn);
+    } else {
+      const custom: CustomProfile = {
+        id: `custom:${crypto.randomUUID()}`,
+        name,
+        assignments: edit.kind === "duplicate" ? [...assignments] : [],
+      };
+      this.activateProfiles({
+        ...profiles,
+        customProfiles: [...profiles.customProfiles, custom],
+        activeId: custom.id,
+      });
+    }
+    return { kind: "saved" };
+  }
+
+  private saveAssignments(assignments: readonly Assignment[], learn: LearnState) {
+    const { profile } = this.getSnapshot();
+    if (!this.input || !profile) return;
+    const { profiles } = this.storage.read(this.input);
+    const next =
+      profiles.activeId === DEFAULT_PROFILE_ID
+        ? { ...profiles, defaultAssignments: assignments }
+        : {
+            ...profiles,
+            customProfiles: profiles.customProfiles.map((custom) =>
+              custom.id === profiles.activeId ? { ...custom, assignments } : custom,
+            ),
+          };
+    this.publishProfiles(this.storage.write(this.input, next), profile.scope, learn);
+  }
 
   start = () => {
     if (this.input) this.update({ learn: { kind: "choose-target" } });
@@ -105,10 +217,7 @@ export class MidiLearn {
       return false;
     });
     this.pickups.delete(assignment.target);
-    this.update({
-      ...this.storage.write(this.input, [...kept, assignment]),
-      learn: { kind: "learned", assignment },
-    });
+    this.saveAssignments([...kept, assignment], { kind: "learned", assignment });
   }
 
   remove(target: TargetId) {
@@ -116,13 +225,13 @@ export class MidiLearn {
     const assignment = assignments.find((existing) => existing.target === target);
     if (!this.input || !assignment) return;
     this.pickups.delete(target);
-    this.update({
-      ...this.storage.write(
-        this.input,
-        assignments.filter((existing) => existing !== assignment),
-      ),
-      learn: { kind: "removed", assignment },
-    });
+    this.saveAssignments(
+      assignments.filter((existing) => existing !== assignment),
+      {
+        kind: "removed",
+        assignment,
+      },
+    );
   }
 
   receive = ({ input, data }: { input: InputId; data: unknown }) => {
