@@ -116,6 +116,7 @@ export function MidiControls({
   const inputId = useId();
   const targetId = useId();
   const statusId = useId();
+  const storageStatusId = useId();
   const headerButton = useRef<HTMLButtonElement>(null);
   const inputTrigger = useRef<HTMLButtonElement>(null);
   const learnButton = useRef<HTMLButtonElement>(null);
@@ -305,7 +306,11 @@ export function MidiControls({
         <p id={statusId} className="wrap-anywhere text-zinc-300">
           {inputState.kind === "requesting" ? "Waiting for MIDI permission…" : inputStatus}
         </p>
-        {storageStatus && <p className="text-zinc-300">{storageStatus}</p>}
+        {storageStatus && (
+          <p id={storageStatusId} className="text-zinc-300">
+            {storageStatus}
+          </p>
+        )}
         {ready && (
           <div className="grid max-w-md gap-2">
             <Label htmlFor={inputId}>MIDI input</Label>
@@ -341,6 +346,7 @@ export function MidiControls({
             panelOpen={open}
             profile={selected ? profile : null}
             restoreFocus={restoreLearnFocus}
+            storageWarningId={!persisted ? storageStatusId : undefined}
           />
           {selected && (
             <>

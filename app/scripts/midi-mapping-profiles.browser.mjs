@@ -11,6 +11,8 @@ const profileKey = (id) => `modular-synth.midi.v2:${id}`;
 const row = (cc, target = "osc-1/level") => ({ target, channel: 1, cc });
 const level1 = "Oscillator 1 Level";
 const level2 = "Oscillator 2 Level";
+const sessionWarning =
+  "Browser storage is unavailable for MIDI profiles. Changes will last for this session only.";
 const button = (root, name) => root.getByRole("button", { name, exact: true });
 const panel = (page) => page.locator("section").filter({ has: button(page, "Close MIDI Learn") });
 const chooser = (page) => page.getByRole("combobox", { name: "Mapping profile", exact: true });
@@ -31,10 +33,10 @@ const midi = (page, method, ...args) =>
   page.evaluate(([method, args]) => window.profileTestMidi[method](...args), [method, args]);
 const send = (page, id, cc, value) => midi(page, "send", id, cc, value);
 
-async function newPage({ seed = {}, denyStorage = false } = {}) {
+async function newPage({ seed = {}, denyStorage = false, reducedMotion = "no-preference" } = {}) {
   const context = await browser.newContext({
     viewport: { width: 1600, height: 900 },
-    reducedMotion: "no-preference",
+    reducedMotion,
     storageState: {
       cookies: [],
       origins: [
@@ -144,6 +146,35 @@ async function nameProfile(page, action, title, name, submit) {
   await dialog.waitFor({ state: "hidden" });
 }
 
+async function editFeedback(page, activeName, message, warning = "") {
+  await focused(page, chooser(page));
+  await status(page, message);
+  assert.equal(await selectedName(page), activeName);
+  // Verify what Chromium exposes to AT on the actual focus target after the modal is gone.
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    const { root } = await cdp.send("DOM.getDocument");
+    const { nodeId } = await cdp.send("DOM.querySelector", {
+      nodeId: root.nodeId,
+      selector: 'select[name="mappingProfile"]',
+    });
+    const {
+      nodes: [node],
+    } = await cdp.send("Accessibility.getPartialAXTree", {
+      nodeId,
+      fetchRelatives: false,
+    });
+    assert.equal(node.ignored, false);
+    assert.equal(node.role.value, "combobox");
+    assert.equal(node.name.value, "Mapping profile");
+    assert.equal(node.value.value, activeName);
+    assert.equal(node.description.value, [message, warning].filter(Boolean).join(" "));
+    assert.equal(node.properties.find(({ name }) => name === "focused")?.value.value, true);
+  } finally {
+    await cdp.detach();
+  }
+}
+
 try {
   const legacy = JSON.stringify([row(17), row(41, "sequencer/play")]);
   const page = await newPage({ seed: { [preferenceKey]: "a", [legacyKey("a")]: legacy } });
@@ -189,8 +220,7 @@ try {
   assert.equal(await read(page, profileKey("a")), null);
 
   await nameProfile(page, "New profile", "Create MIDI profile", " Live ", "Create profile");
-  await focused(page, create);
-  assert.equal(await selectedName(page), "Live");
+  await editFeedback(page, "Live", "Profile created. Active profile: “Live”.");
   await status(page, "No assignments for this profile yet.");
   assert.equal(await read(page, legacyKey("a")), legacy);
   const created = await profiles(page, "a");
@@ -211,7 +241,7 @@ try {
     "Backup",
     "Duplicate profile",
   );
-  assert.equal(await selectedName(page), "Backup");
+  await editFeedback(page, "Backup", "Profile duplicated. Active profile: “Backup”.");
   let data = await profiles(page, "a");
   assert.deepEqual(data.customProfiles[1].assignments, data.customProfiles[0].assignments);
   await learn(page, level2, { cc: 18, replacing: true });
@@ -219,11 +249,15 @@ try {
   assert.deepEqual(data.customProfiles[0].assignments, [row(17, "osc-2/level")]);
   assert.deepEqual(data.customProfiles[1].assignments, [row(18, "osc-2/level")]);
   await nameProfile(page, "Rename profile", "Rename MIDI profile", "  Stage  ", "Rename profile");
-  assert.equal(await selectedName(page), "Stage");
+  await editFeedback(page, "Stage", "Profile renamed. Active profile: “Stage”.");
   assert.deepEqual((await profiles(page, "a")).customProfiles[1], {
     ...data.customProfiles[1],
     name: "Stage",
   });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await nameProfile(page, "Rename profile", "Rename MIDI profile", "Stage", "Rename profile");
+    await editFeedback(page, "Stage", "Profile name unchanged. Active profile: “Stage”.");
+  }
   await remove(page, level2).click();
   assert.deepEqual((await profiles(page, "a")).customProfiles[1].assignments, []);
 
@@ -244,12 +278,11 @@ try {
   await page.keyboard.press("Tab");
   await focused(page, button(deleteDialog, "Delete profile"));
   await page.keyboard.press("Enter");
-  await focused(page, chooser(page));
-  assert.equal(await selectedName(page), "Default");
+  await editFeedback(page, "Default", "Deleted profile “Stage”. Active profile: “Default”.");
   assert.deepEqual(await names(page), ["Default", "Live"]);
   assert.deepEqual((await profiles(page, "a")).defaultAssignments, JSON.parse(legacy));
   console.log(
-    "PASS lazy migration, keyboard create/validate/cancel, independent duplicate, rebind/rename/remove and safe delete",
+    "PASS lazy migration, keyboard create/validate/cancel, independent duplicate, rebind/rename/remove, safe delete, and focused accessibility feedback for all edits",
   );
 
   // A transport target is mapped in Default. Switching into/out of it must not resume audio or start transport.
@@ -274,7 +307,9 @@ try {
   await button(page, "Learn MIDI assignment").click();
   await choose(page, "Synth target", level1);
   await chooser(page).press("l"); // Native select typeahead works without opening the platform menu.
+  await focused(page, chooser(page));
   assert.equal(await selectedName(page), "Live");
+  assert.equal(await chooser(page).getAttribute("aria-describedby"), null);
   assert.equal(await page.getByRole("combobox", { name: "Synth target" }).count(), 0);
   await send(page, "a", 41, 127);
   assert(await button(sequencer, "Play").isVisible());
@@ -368,6 +403,53 @@ try {
   await page.context().close();
   console.log(
     "PASS exact-ID isolation, reload/reconnect, stale delete and rename cancellation with focus recovery",
+  );
+
+  const key = profileKey("a");
+  const current = JSON.stringify({
+    version: 2,
+    defaultAssignments: [row(17)],
+    customProfiles: [],
+    activeId: "default",
+  });
+  const alreadyOpen = await newPage({
+    seed: { [preferenceKey]: "a", [key]: current },
+    reducedMotion: "reduce",
+  });
+  await openMidi(alreadyOpen);
+  await remove(alreadyOpen, level1).waitFor();
+  const otherTab = await alreadyOpen.context().newPage();
+  await otherTab.goto(url);
+  const future = JSON.stringify({ version: 3, payload: ["do not overwrite"] });
+  await otherTab.evaluate(([key, value]) => localStorage.setItem(key, value), [key, future]);
+  await otherTab.close();
+  await nameProfile(
+    alreadyOpen,
+    "Duplicate profile",
+    "Duplicate MIDI profile",
+    "Session copy",
+    "Duplicate profile",
+  );
+  await editFeedback(
+    alreadyOpen,
+    "Session copy",
+    "Profile duplicated. Active profile: “Session copy”.",
+    sessionWarning,
+  );
+  await status(alreadyOpen, sessionWarning);
+  assert.equal(await read(alreadyOpen, key), future);
+  await remove(alreadyOpen, level1).click();
+  await status(alreadyOpen, "No assignments for this profile yet.");
+  await midi(alreadyOpen, "detach", "a");
+  await midi(alreadyOpen, "attach", "a");
+  await alreadyOpen.waitForFunction(() => window.profileTestMidi.listening("a"));
+  await status(alreadyOpen, "No assignments for this profile yet.");
+  await status(alreadyOpen, sessionWarning);
+  assert.equal(await selectedName(alreadyOpen), "Session copy");
+  assert.equal(await read(alreadyOpen, key), future);
+  await alreadyOpen.context().close();
+  console.log(
+    "PASS another tab’s unsupported payload is preserved; warning is accessible and session edits survive reconnect",
   );
 
   const denied = await newPage({ denyStorage: true });

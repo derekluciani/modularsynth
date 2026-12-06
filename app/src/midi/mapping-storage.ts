@@ -206,7 +206,9 @@ export function createMappingStorage(getStorage: GetStorage) {
       return { profiles, persisted };
     },
     write(id: InputId, profiles: DeviceProfiles): StoredProfiles {
-      const { canWrite } = load(id);
+      // Keep the session cache, but never overwrite data we couldn't read at load or at save.
+      // This is a format check, not cross-tab synchronization or conflict resolution.
+      const canWrite = load(id).canWrite && readStored(id).canWrite;
       let persisted = false;
       if (canWrite) {
         try {

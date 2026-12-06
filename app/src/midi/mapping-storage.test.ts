@@ -82,6 +82,29 @@ describe("MIDI profile storage", () => {
     expect(writes).toEqual([]);
   });
 
+  it.each([
+    { key: profilesKey, payload: JSON.stringify({ version: 3, future: true }) },
+    { key: profilesKey, payload: "{" },
+    { key: legacyKey, payload: JSON.stringify({ invalid: true }) },
+  ])(
+    "rechecks $key before writing and preserves new unreadable data: $payload",
+    ({ key, payload }) => {
+      const { browser, values, writes } = memory();
+      const store = createMappingStorage(() => browser);
+      const { profiles } = store.read(input);
+      expect(store.write(input, profiles).persisted).toBe(true);
+      if (key === legacyKey) values.delete(profilesKey);
+      values.set(key, payload);
+
+      const session = { ...profiles, defaultAssignments: [] };
+      expect(store.write(input, session)).toEqual({ profiles: session, persisted: false });
+      expect(store.read(input)).toEqual({ profiles: session, persisted: false });
+      expect(values.get(key)).toBe(payload);
+      if (key === legacyKey) expect(values.has(profilesKey)).toBe(false);
+      expect(writes).toEqual([profilesKey]);
+    },
+  );
+
   it.each([legacyKey, profilesKey])(
     "does not write if the initial read threw for %s",
     (deniedKey) => {

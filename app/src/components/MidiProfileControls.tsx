@@ -31,9 +31,13 @@ const dialogStyle =
   "max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain border-zinc-700 bg-zinc-950 text-zinc-100";
 
 const nameActions = {
-  create: { title: "Create MIDI profile", submit: "Create profile" },
-  duplicate: { title: "Duplicate MIDI profile", submit: "Duplicate profile" },
-  rename: { title: "Rename MIDI profile", submit: "Rename profile" },
+  create: { title: "Create MIDI profile", submit: "Create profile", success: "Profile created." },
+  duplicate: {
+    title: "Duplicate MIDI profile",
+    submit: "Duplicate profile",
+    success: "Profile duplicated.",
+  },
+  rename: { title: "Rename MIDI profile", submit: "Rename profile", success: "Profile renamed." },
 };
 type NameAction = keyof typeof nameActions;
 type ProfileDialog = { kind: NameAction | "delete"; scope: symbol; originalName: string };
@@ -42,23 +46,29 @@ export function MidiProfileControls({
   panelOpen,
   profile,
   restoreFocus,
+  storageWarningId,
 }: {
   panelOpen: boolean;
   profile: ProfileSelection | null;
   restoreFocus: (...preferred: (Element | null)[]) => void;
+  storageWarningId: string | undefined;
 }) {
   const model = useMidiLearn();
   const selectId = useId();
   const nameId = useId();
   const errorId = useId();
+  const feedbackId = useId();
   const chooser = useRef<HTMLSelectElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
+  const editedScope = useRef<symbol | null>(null);
   const [dialog, setDialog] = useState<ProfileDialog | null>(null);
   const [name, setName] = useState("");
   const [error, setError] = useState("");
+  const [feedback, setFeedback] = useState<{ scope: symbol; message: string } | null>(null);
   const dialogCurrent = panelOpen && dialog !== null && dialog.scope === profile?.scope;
   const nameAction = dialog && dialog.kind !== "delete" ? nameActions[dialog.kind] : null;
+  const message = feedback && feedback.scope === profile?.scope ? feedback.message : null;
 
   const openDialog = (kind: ProfileDialog["kind"], button: HTMLButtonElement) => {
     if (!profile || profile.scope !== model.getSnapshot().profile?.scope) return;
@@ -67,6 +77,7 @@ export function MidiProfileControls({
     opener.current = button;
     setName(kind === "rename" ? profile.active.name : "");
     setError("");
+    setFeedback(null);
     setDialog({ kind, scope: profile.scope, originalName: profile.active.name });
   };
   const closeDialog = (open: boolean) => {
@@ -76,11 +87,42 @@ export function MidiProfileControls({
     event.preventDefault();
     const original = opener.current;
     opener.current = null;
-    restoreFocus(original, chooser.current);
+    const scope = editedScope.current;
+    editedScope.current = null;
+    // After a successful edit, read the updated value and feedback from the focused chooser.
+    // Cancel and hotplug still return to the opener or the existing fallback.
+    const edited = scope !== null && scope === model.getSnapshot().profile?.scope;
+    restoreFocus(edited ? chooser.current : original, chooser.current);
   };
   const showNameError = (message: string) => {
     setError(message);
     nameInput.current?.focus();
+  };
+  const submitEdit = (action: ProfileDialog) => {
+    const { kind, scope, originalName } = action;
+    const result = model.editProfile(scope, kind === "delete" ? { kind } : { kind, name });
+    if (result.kind === "invalid-name") {
+      showNameError(result.message);
+      return;
+    }
+    if (result.kind === "saved") {
+      const updated = model.getSnapshot().profile;
+      if (updated) {
+        const activeName = updated.active.name;
+        const summary =
+          kind === "delete"
+            ? `Deleted profile “${originalName}”.`
+            : kind === "rename" && activeName === originalName
+              ? "Profile name unchanged."
+              : nameActions[kind].success;
+        editedScope.current = updated.scope;
+        setFeedback({
+          scope: updated.scope,
+          message: `${summary} Active profile: “${activeName}”.`,
+        });
+      }
+    }
+    setDialog(null);
   };
 
   return (
@@ -93,6 +135,9 @@ export function MidiProfileControls({
             id={selectId}
             name="mappingProfile"
             value={profile.active.id}
+            aria-describedby={
+              message ? [feedbackId, storageWarningId].filter(Boolean).join(" ") : undefined
+            }
             onChange={(event) => model.selectProfile(profile.scope, event.currentTarget.value)}
             className={`h-9 w-full min-w-0 rounded-md border border-zinc-700 bg-zinc-950 px-2 text-zinc-100 ${focusStyle}`}
           >
@@ -128,6 +173,11 @@ export function MidiProfileControls({
               </Button>
             ))}
           </div>
+          {message && (
+            <p id={feedbackId} className="wrap-anywhere text-zinc-300">
+              {message}
+            </p>
+          )}
         </div>
       )}
       <Dialog open={Boolean(dialogCurrent && nameAction)} onOpenChange={closeDialog}>
@@ -153,9 +203,7 @@ export function MidiProfileControls({
             onSubmit={(event) => {
               event.preventDefault();
               if (!dialogCurrent || !dialog || dialog.kind === "delete") return;
-              const result = model.editProfile(dialog.scope, { kind: dialog.kind, name });
-              if (result.kind === "invalid-name") showNameError(result.message);
-              else setDialog(null);
+              submitEdit(dialog);
             }}
           >
             <Label htmlFor={nameId}>Profile name (required)</Label>
@@ -211,9 +259,7 @@ export function MidiProfileControls({
             <AlertDialogAction
               className={`bg-red-800 text-white hover:bg-red-700 ${focusStyle}`}
               onClick={() => {
-                if (dialogCurrent && dialog?.kind === "delete") {
-                  model.editProfile(dialog.scope, { kind: "delete" });
-                }
+                if (dialogCurrent && dialog?.kind === "delete") submitEdit(dialog);
               }}
             >
               Delete profile
