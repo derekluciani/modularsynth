@@ -1,4 +1,11 @@
-import { isControlNumber, isMidiChannel, sameSource, type CcSource, type InputId } from "./cc";
+import {
+  isControlNumber,
+  isInputId,
+  isMidiChannel,
+  sameSource,
+  type CcSource,
+  type InputId,
+} from "./cc";
 import { isTargetId, type TargetId } from "./parameter";
 
 export type Assignment = CcSource & { target: TargetId };
@@ -30,8 +37,33 @@ function parseAssignments(json: string | null): Assignment[] {
   return parsed;
 }
 
+type GetStorage = () => Pick<Storage, "getItem" | "setItem">;
+
+// Keep the preference outside the per-input key namespace: an input ID could be any string.
+export function createInputPreference(getStorage: GetStorage) {
+  const key = "modular-synth.midi.last-input";
+  return {
+    read(): { id: InputId | null; persisted: boolean } {
+      try {
+        const id = getStorage().getItem(key);
+        return { id: isInputId(id) ? id : null, persisted: true };
+      } catch {
+        return { id: null, persisted: false };
+      }
+    },
+    write(id: InputId): boolean {
+      try {
+        getStorage().setItem(key, id);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  };
+}
+
 // Each input gets its own key. A session cache preserves edits when local storage is unavailable.
-export function createMappingStorage(getStorage: () => Pick<Storage, "getItem" | "setItem">) {
+export function createMappingStorage(getStorage: GetStorage) {
   const cache = new Map<InputId, DeviceMappings>();
   const key = (id: InputId) => `modular-synth.midi.v1:${id}`;
   return {

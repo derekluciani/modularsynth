@@ -27,11 +27,17 @@ node scripts/enum-modulation.browser.mjs /path/to/playwright/index.mjs http://lo
 
 ## MIDI Learn
 
-On a secure page in a browser that supports Web MIDI, select **MIDI** in the header and choose a connected input. The button is hidden in narrow layouts. Select **Learn**, choose a synth parameter, then move a knob or fader that sends an absolute MIDI CC. MIDI permission does not start audio.
+On a secure page in a browser that supports Web MIDI, select **MIDI** in the header and grant access. The button is hidden in narrow layouts. Choose a connected input the first time. After a reload, opening **MIDI** restores the last input that opened successfully, by its exact Web MIDI ID. If it’s unplugged, the app waits for that input and reconnects it even with the panel closed. It won’t pick another controller automatically. If the port can’t open, select it again or unplug and reconnect it to retry. MIDI access and reconnection do not start audio.
 
-Assignments are stored in this browser for each input and are shared across presets. Learn the parameter again to rebind it, or use **Remove** next to the assignment. After a preset load or a direct slider edit, move the hardware control to meet or cross the on-screen position before it takes over. If a controller disconnects, select it again to resume using its assignments.
+Select **Learn**, choose a synth parameter, then move a knob or fader that sends an absolute MIDI CC. Assignments are stored immediately in this browser for each input and are shared across presets. Learn the parameter again to rebind it, or use **Remove** next to the assignment. After a preset load or a direct slider edit, move the hardware control to meet or cross the on-screen position before it takes over. If browser storage is blocked, assignments and input selection last only until reload.
 
 To control the sequencer, choose **Sequencer Play** as the Learn target, then press the desired MIDI CC button. Repeat for **Sequencer Stop** with a different CC number (or channel). Values 64–127 activate these commands; releases do nothing. Select **Play** on screen first if the browser needs a gesture to enable audio.
+
+With the app running and Playwright's Chromium installed, run from `app/` to check reload, reconnection, and MIDI Learn against mocked inputs and real browser storage:
+
+```sh
+node scripts/midi-input-restore.browser.mjs /path/to/playwright/index.mjs http://127.0.0.1:5173/
+```
 
 ## Before committing
 
