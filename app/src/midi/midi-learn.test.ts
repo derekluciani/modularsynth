@@ -277,13 +277,13 @@ describe("device mapping storage", () => {
     choose(level.id);
     send(63, 19, 0xbf, second);
     const restored = createMappingStorage(() => browser);
-    expect(restored.read(first)).toEqual({
+    expect(restored.read(first)).toMatchObject({
       persisted: true,
-      assignments: [{ target: level.id, channel: 1, cc: 17 }],
+      profiles: { defaultAssignments: [{ target: level.id, channel: 1, cc: 17 }] },
     });
-    expect(restored.read(second)).toEqual({
+    expect(restored.read(second)).toMatchObject({
       persisted: true,
-      assignments: [{ target: level.id, channel: 16, cc: 19 }],
+      profiles: { defaultAssignments: [{ target: level.id, channel: 16, cc: 19 }] },
     });
     expect(browser.getItem("synth_presets")).toBe("[]");
   });
@@ -305,8 +305,11 @@ describe("device mapping storage", () => {
       ]),
     );
     const storage = createMappingStorage(() => browser);
-    expect(storage.read(first)).toEqual({ persisted: true, assignments: [] });
-    expect(storage.read(second).assignments).toEqual([
+    expect(storage.read(first)).toMatchObject({
+      persisted: false,
+      profiles: { defaultAssignments: [] },
+    });
+    expect(storage.read(second).profiles.defaultAssignments).toEqual([
       { target: "a/d", channel: 1, cc: 10 },
       { target: "b/d", channel: 2, cc: 10 },
     ]);
@@ -327,6 +330,90 @@ describe("device mapping storage", () => {
     expect(model.getSnapshot().assignments).toHaveLength(1);
     send(64);
     expect(level.setValue).toHaveBeenCalledExactlyOnceWith(0.5);
+  });
+});
+
+describe("MIDI mapping profiles", () => {
+  function current(model: MidiLearn) {
+    const { profile } = model.getSnapshot();
+    if (!profile) throw new Error("No selected input");
+    return profile;
+  }
+
+  it("keeps Default editable, trims names, rejects duplicates and copies independently", () => {
+    const { model, register, choose, send } = setup();
+    const level = register("level");
+    choose(level.id);
+    send(64);
+    const original = model.getSnapshot().assignments;
+    const { scope } = current(model);
+    expect(model.editProfile(scope, { kind: "rename", name: "New name" })).toEqual({
+      kind: "stale",
+    });
+    expect(model.editProfile(scope, { kind: "delete" })).toEqual({ kind: "stale" });
+    expect(model.editProfile(scope, { kind: "create", name: "  " }).kind).toBe("invalid-name");
+    expect(model.editProfile(scope, { kind: "create", name: " dEfAuLt " }).kind).toBe(
+      "invalid-name",
+    );
+    expect(model.editProfile(scope, { kind: "duplicate", name: " Copy " })).toEqual({
+      kind: "saved",
+    });
+    let active = current(model);
+    expect(active.active.name).toBe("Copy");
+    expect(model.getSnapshot().assignments).toEqual(original);
+    expect(model.editProfile(active.scope, { kind: "create", name: " copy " }).kind).toBe(
+      "invalid-name",
+    );
+    expect(model.editProfile(active.scope, { kind: "rename", name: "COPY" })).toEqual({
+      kind: "saved",
+    });
+    expect(current(model).active).toMatchObject({ id: active.active.id, name: "COPY" });
+    expect(model.getSnapshot().assignments).toEqual(original);
+    choose(level.id);
+    send(64, 18);
+    model.confirm();
+    expect(model.getSnapshot().assignments[0]?.cc).toBe(18);
+    model.remove(level.id);
+    expect(model.getSnapshot().assignments).toEqual([]);
+    active = current(model);
+    expect(model.editProfile(active.scope, { kind: "delete" })).toEqual({ kind: "saved" });
+    expect(current(model).options.map(({ name }) => name)).toEqual(["Default"]);
+    expect(model.getSnapshot().assignments).toEqual(original);
+  });
+
+  it("resets Learn conflicts, armed pickup and stale edits on profile activation or reconnect", () => {
+    const { model, register, choose, send } = setup();
+    const level = register("level");
+    const gain = register("gain");
+    choose(level.id);
+    send(64);
+    send(64);
+    expect(level.setValue).toHaveBeenCalledOnce();
+    const initial = current(model);
+    model.editProfile(initial.scope, { kind: "duplicate", name: "Set two" });
+    const copy = current(model);
+    expect(model.getSnapshot().learn.kind).toBe("idle");
+    expect(level.setValue).toHaveBeenCalledOnce();
+    send(100);
+    expect(level.setValue).toHaveBeenCalledOnce();
+    send(20);
+    expect(level.setValue).toHaveBeenCalledTimes(2);
+
+    choose(gain.id);
+    send(64);
+    expect(model.getSnapshot().learn.kind).toBe("conflict");
+    model.selectProfile(copy.scope, initial.active.id);
+    expect(model.getSnapshot().learn.kind).toBe("idle");
+    model.confirm();
+    expect(model.getSnapshot().assignments[0]?.target).toBe(level.id);
+    expect(model.editProfile(copy.scope, { kind: "delete" }).kind).toBe("stale");
+    model.selectProfile(current(model).scope, copy.active.id);
+    const previous = current(model);
+    model.selectInput(null);
+    model.selectInput(first);
+    expect(current(model).active.id).toBe(copy.active.id);
+    expect(model.editProfile(previous.scope, { kind: "delete" }).kind).toBe("stale");
+    expect(current(model).active.id).toBe(copy.active.id);
   });
 });
 

@@ -29,7 +29,9 @@ node scripts/enum-modulation.browser.mjs /path/to/playwright/index.mjs http://lo
 
 On a secure page in a browser that supports Web MIDI, select **MIDI** in the header and grant access. The button is hidden in narrow layouts. Choose a connected input the first time. After a reload, opening **MIDI** restores the last input that opened successfully, by its exact Web MIDI ID. If it’s unplugged, the app waits for that input and reconnects it even with the panel closed. It won’t pick another controller automatically. If the port can’t open, select it again or unplug and reconnect it to retry. MIDI access and reconnection do not start audio.
 
-Select **Learn**, choose a synth parameter, then move a knob or fader that sends an absolute MIDI CC. Assignments are stored immediately in this browser for each input and are shared across presets. Learn the parameter again to rebind it, or use **Remove** next to the assignment. After a preset load or a direct slider edit, move the hardware control to meet or cross the on-screen position before it takes over. If browser storage is blocked, assignments and input selection last only until reload.
+Use **Mapping profile** to choose an assignment set for the connected input. Existing assignments appear in **Default**, which you can edit but not rename or delete. **New profile** starts empty; **Duplicate profile** copies the active assignments so you can edit the copy independently. You can rename or delete a custom profile. Deleting it returns to Default. Assignments, profiles, and the last-used profile are saved immediately in this browser per exact input ID and shared across presets, not stored in them.
+
+Select **Learn**, choose a synth parameter, then move a knob or fader that sends an absolute MIDI CC. Learn the parameter again to rebind it, or use **Remove** next to the assignment. After switching profiles, loading a preset, or editing a slider on screen, move the hardware control to meet or cross the on-screen position before it takes over. Switching profiles does not start audio or transport. If browser storage is blocked, changes to profiles, assignments, and input selection last only until reload.
 
 To control the sequencer, choose **Sequencer Play** as the Learn target, then press the desired MIDI CC button. Repeat for **Sequencer Stop** with a different CC number (or channel). Values 64–127 activate these commands; releases do nothing. Select **Play** on screen first if the browser needs a gesture to enable audio.
 
@@ -37,7 +39,10 @@ With the app running and Playwright's Chromium installed, run from `app/` to che
 
 ```sh
 node scripts/midi-input-restore.browser.mjs /path/to/playwright/index.mjs http://127.0.0.1:5173/
+node scripts/midi-mapping-profiles.browser.mjs /path/to/playwright/index.mjs http://127.0.0.1:5173/
 ```
+
+The profile regression checks legacy migration, keyboard and focus behavior, CRUD/validation, live switching and pickup, exact-ID isolation, reload/reconnect, and denied storage. On a physical controller, switch between two profiles with different targets and verify that only the active mappings respond after pickup. Reload and reconnect the controller to check that its last-used profile returns.
 
 ## Before committing
 

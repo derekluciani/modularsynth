@@ -15,6 +15,7 @@ import { createInputPreference } from "../midi/mapping-storage";
 import { MidiInputs } from "../midi/midi-inputs";
 import { targetName, type Target, type TargetId } from "../midi/parameter";
 import type { CcSource } from "../midi/cc";
+import { MidiProfileControls } from "./MidiProfileControls";
 import { Button } from "./ui/button";
 import { PanelCloseButton } from "./ui/panel-close-button";
 import { Label } from "./ui/label";
@@ -150,14 +151,14 @@ export function MidiControls({
     },
     [model],
   );
-  const { targets, assignments, learn, persisted } = useSyncExternalStore(
+  const { profile, targets, assignments, learn, persisted } = useSyncExternalStore(
     subscribeToLearn,
     model.getSnapshot,
   );
   const choosingParameter = learn.kind === "choose-target" || learn.kind === "capture";
-  const restoreLearnFocus = useCallback((original: Element | null = null) => {
+  const restoreLearnFocus = useCallback((...preferred: (Element | null)[]) => {
     for (const candidate of [
-      original,
+      ...preferred,
       learnButton.current,
       inputTrigger.current,
       headerButton.current,
@@ -245,11 +246,15 @@ export function MidiControls({
       ? savedInputUnavailable
       : "";
   const inputStatus = [describeInput(inputState), preferenceStatus].filter(Boolean).join(" ");
-  const storageStatus = !persisted
-    ? "Browser storage is unavailable. MIDI assignments will last for this session only."
-    : ready && !inputState.preference.persisted
-      ? "Browser storage is unavailable for the MIDI input selection. It won’t be remembered after reload."
-      : "";
+  const storageStatus = [
+    !persisted &&
+      "Browser storage is unavailable for MIDI profiles. Changes will last for this session only.",
+    ready &&
+      !inputState.preference.persisted &&
+      "Browser storage is unavailable for the MIDI input selection. It won’t be remembered after reload.",
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   const closePanel = () => {
     model.cancel();
@@ -327,117 +332,130 @@ export function MidiControls({
             </Select>
           </div>
         )}
-        {selected && (
-          <div ref={selectedInputControls} className="space-y-4">
-            <div className="space-y-2">
-              <Button
-                ref={learnButton}
-                type="button"
-                variant="outline"
-                size="sm"
-                className={buttonStyle}
-                aria-disabled={picking || undefined}
-                onClick={() => {
-                  if (!picking) model.start();
-                }}
-              >
-                Learn<span className="sr-only"> MIDI assignment</span>
-              </Button>
-              <p className="text-zinc-300">
-                {learnStatus ||
-                  "Choose a target, then move a MIDI knob or fader for a parameter or press a CC button for transport."}
-              </p>
-              {/* Unmount the Select, including its portal, when the workflow leaves target selection. */}
-              {choosingParameter && (
-                <div className="max-w-md space-y-2">
-                  <Label htmlFor={targetId}>Synth target</Label>
-                  <Select
-                    value={learn.kind === "capture" ? learn.target : ""}
-                    onValueChange={model.choose}
-                  >
-                    <SelectTrigger id={targetId} ref={targetTrigger} className={selectStyle}>
-                      <SelectValue placeholder="Select a target" />
-                    </SelectTrigger>
-                    <SelectContent
-                      className={menuStyle}
-                      align="start"
-                      onCloseAutoFocus={(event) => {
-                        const { kind } = model.getSnapshot().learn;
-                        if (kind === "choose-target" || kind === "capture") return;
-                        event.preventDefault();
-                        if (kind !== "conflict" && document.activeElement === document.body) {
-                          restoreLearnFocus();
-                        }
-                      }}
+        <div
+          ref={selectedInputControls}
+          className={selected ? "space-y-4" : undefined}
+          hidden={!selected}
+        >
+          <MidiProfileControls
+            panelOpen={open}
+            profile={selected ? profile : null}
+            restoreFocus={restoreLearnFocus}
+          />
+          {selected && (
+            <>
+              <div className="space-y-2">
+                <Button
+                  ref={learnButton}
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className={buttonStyle}
+                  aria-disabled={picking || undefined}
+                  onClick={() => {
+                    if (!picking) model.start();
+                  }}
+                >
+                  Learn<span className="sr-only"> MIDI assignment</span>
+                </Button>
+                <p className="text-zinc-300">
+                  {learnStatus ||
+                    "Choose a target, then move a MIDI knob or fader for a parameter or press a CC button for transport."}
+                </p>
+                {/* Unmount the Select, including its portal, when the workflow leaves target selection. */}
+                {choosingParameter && (
+                  <div className="max-w-md space-y-2">
+                    <Label htmlFor={targetId}>Synth target</Label>
+                    <Select
+                      value={learn.kind === "capture" ? learn.target : ""}
+                      onValueChange={model.choose}
                     >
-                      {[...targetGroups].map(([moduleId, group]) => (
-                        <SelectGroup key={moduleId}>
-                          <SelectLabel className="text-zinc-400">{group[0].moduleName}</SelectLabel>
-                          {group.map((target) => (
-                            <SelectItem key={target.id} value={target.id}>
-                              {targetName(target)}
-                            </SelectItem>
-                          ))}
-                        </SelectGroup>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className={buttonStyle}
-                    onClick={model.cancel}
-                  >
-                    Cancel<span className="sr-only"> MIDI Learn</span>
-                  </Button>
-                </div>
-              )}
-            </div>
-            <div className="space-y-2">
-              <h3 className="font-semibold">Assignments</h3>
-              {assignments.length === 0 ? (
-                <p className="text-zinc-400">No assignments for this input yet.</p>
-              ) : (
-                <>
-                  <p className="text-zinc-400">
-                    For mapped sliders, move the hardware control to meet or pass the on-screen
-                    position before it takes over.
-                  </p>
-                  <ul className="divide-y divide-zinc-800">
-                    {assignments.map((assignment) => (
-                      <li
-                        key={assignment.target}
-                        className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2"
+                      <SelectTrigger id={targetId} ref={targetTrigger} className={selectStyle}>
+                        <SelectValue placeholder="Select a target" />
+                      </SelectTrigger>
+                      <SelectContent
+                        className={menuStyle}
+                        align="start"
+                        onCloseAutoFocus={(event) => {
+                          const { kind } = model.getSnapshot().learn;
+                          if (kind === "choose-target" || kind === "capture") return;
+                          event.preventDefault();
+                          if (kind !== "conflict" && document.activeElement === document.body) {
+                            restoreLearnFocus();
+                          }
+                        }}
                       >
-                        <div className="min-w-0 wrap-anywhere">
-                          <p>{describeTarget(assignment.target)}</p>
-                          <p className="text-xs text-zinc-400">{describeSource(assignment)}</p>
-                        </div>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className={buttonStyle}
-                          onClick={() => {
-                            learnButton.current?.focus();
-                            model.remove(assignment.target);
-                          }}
+                        {[...targetGroups].map(([moduleId, group]) => (
+                          <SelectGroup key={moduleId}>
+                            <SelectLabel className="text-zinc-400">
+                              {group[0].moduleName}
+                            </SelectLabel>
+                            {group.map((target) => (
+                              <SelectItem key={target.id} value={target.id}>
+                                {targetName(target)}
+                              </SelectItem>
+                            ))}
+                          </SelectGroup>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className={buttonStyle}
+                      onClick={model.cancel}
+                    >
+                      Cancel<span className="sr-only"> MIDI Learn</span>
+                    </Button>
+                  </div>
+                )}
+              </div>
+              <div className="space-y-2">
+                <h3 className="font-semibold">Assignments</h3>
+                {assignments.length === 0 ? (
+                  <p className="text-zinc-400">No assignments for this profile yet.</p>
+                ) : (
+                  <>
+                    <p className="text-zinc-400">
+                      For mapped sliders, move the hardware control to meet or pass the on-screen
+                      position before it takes over.
+                    </p>
+                    <ul className="divide-y divide-zinc-800">
+                      {assignments.map((assignment) => (
+                        <li
+                          key={assignment.target}
+                          className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2"
                         >
-                          Remove
-                          <span className="sr-only">
-                            {" "}
-                            assignment for {describeTarget(assignment.target)}
-                          </span>
-                        </Button>
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              )}
-            </div>
-          </div>
-        )}
+                          <div className="min-w-0 wrap-anywhere">
+                            <p>{describeTarget(assignment.target)}</p>
+                            <p className="text-xs text-zinc-400">{describeSource(assignment)}</p>
+                          </div>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className={buttonStyle}
+                            onClick={() => {
+                              learnButton.current?.focus();
+                              model.remove(assignment.target);
+                            }}
+                          >
+                            Remove
+                            <span className="sr-only">
+                              {" "}
+                              assignment for {describeTarget(assignment.target)}
+                            </span>
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+              </div>
+            </>
+          )}
+        </div>
       </section>
       <AlertDialog
         open={learn.kind === "conflict"}

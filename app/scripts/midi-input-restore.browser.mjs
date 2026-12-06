@@ -16,7 +16,12 @@ const level = (page) => page.getByRole("slider", { name: levelName, exact: true 
 const levelValue = (page) => level(page).getAttribute("aria-valuenow");
 const remove = (page, target) => button(panel(page), `Remove assignment for ${target}`);
 const read = (page, key) => page.evaluate((key) => localStorage.getItem(key), key);
-const readRows = async (page, id) => JSON.parse(await read(page, mappingKey(id)));
+const readRows = async (page, id) => {
+  const versioned = await read(page, `modular-synth.midi.v2:${id}`);
+  return versioned === null
+    ? JSON.parse(await read(page, mappingKey(id)))
+    : JSON.parse(versioned).defaultAssignments;
+};
 const midi = (page, command, ...args) =>
   page.evaluate(([command, args]) => window.testMidi[command](...args), [command, args]);
 const send = (page, id, cc, value) => midi(page, "send", id, cc, value);
@@ -450,7 +455,7 @@ try {
   await status(noStorage, /won’t be remembered after reload/).waitFor();
   await chooseInput(noStorage);
   await learn(noStorage, levelName, 17);
-  await status(noStorage, /assignments will last for this session only/).waitFor();
+  await status(noStorage, /Changes will last for this session only/).waitFor();
   await midi(noStorage, "detach", "a");
   await midi(noStorage, "attach", "a");
   await listening(noStorage);
@@ -460,7 +465,7 @@ try {
   await status(noStorage, "Select a MIDI input to start.").waitFor();
   assert.equal(await opens(noStorage, "a"), 0);
   await chooseInput(noStorage);
-  await status(noStorage, "No assignments for this input yet.").waitFor();
+  await status(noStorage, "No assignments for this profile yet.").waitFor();
   await noStorage.context().close();
   console.log("PASS denied permission and denied storage with session-only reconnect");
 } finally {
