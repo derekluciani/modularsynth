@@ -28,6 +28,8 @@ With the dev server running and Playwright's Chromium installed, run from `app/`
 node scripts/adsr.browser.mjs /path/to/playwright/index.mjs http://127.0.0.1:5173/
 ```
 
+With Playwright WebKit installed, append `webkit` to that command to run the door geometry and reduced-motion checks in WebKit.
+
 ## Shape and Type modulation
 
 In **Connect modules**, patch an LFO or Random output to an oscillator or LFO's **Shape**, or a filter's **Type**. The source's output level (after its Amount or Level control) selects the current option. Each dropdown accepts one cable; LFO Shape routes cannot loop. Remove the cable to restore the manual choice. Save and Export keep the cable and the manual choice, not the current modulated option.

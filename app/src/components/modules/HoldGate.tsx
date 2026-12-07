@@ -9,7 +9,6 @@ import {
   type Ref,
 } from "react";
 import { Button } from "../ui/button";
-import "./HoldGate.css";
 
 const HINT_KEY = "synth_adsr_hold_gate_hint_seen";
 let hintSeen = false;
@@ -29,9 +28,68 @@ function markHintSeen() {
   }
 }
 
-// Lucide's closed/open paths, normalized to matching SVG commands so the
-// browser can interpolate the panel, knob, and threshold and reverse a swing.
+// Lucide door-closed and door-open geometry, kept exact at rest.
+const CLOSED_DOOR = "M6 20V6A2 2 0 0 1 8 4H16A2 2 0 0 1 18 6V20 M2 20H22 M10 12h.01";
+const OPEN_DOOR =
+  "M11 4.562v16.157a1 1 0 0 0 1.242.97L19 20V5.562a2 2 0 0 0-1.515-1.94l-4-1A2 2 0 0 0 11 4.561z M11 4H8a2 2 0 0 0-2 2v14 M11 20H2 M22 20H19 M14 12h.01";
+
+function doorPath(progress: number) {
+  if (progress === 0) return CLOSED_DOOR;
+  if (progress === 1) return OPEN_DOOR;
+  const mix = (closed: number, open: number) => closed + (open - closed) * progress;
+  const hinge = mix(6, 11);
+  const edge = mix(18, 19);
+  const panel =
+    `M${hinge} ${mix(6, 4.562)}V${mix(20, 20.719)}` +
+    `A1 1 0 0 0 ${mix(6, 12.242)} ${mix(20, 21.689)}L${edge} 20V${mix(6, 5.562)}` +
+    `A2 2 0 0 0 ${mix(16, 17.485)} ${mix(4, 3.622)}L${mix(8, 13.485)} ${mix(4, 2.622)}` +
+    `A2 2 0 0 0 ${hinge} ${mix(6, 4.561)}Z`;
+  return `${panel} M11 4H8a2 2 0 0 0-2 2v14 M${hinge} 20H2 M22 20H${edge} M${mix(10, 14)} 12h.01`;
+}
+
 function GateDoor({ held }: { held: boolean }) {
+  const pathRef = useRef<SVGPathElement>(null);
+  const position = useRef(0);
+  useLayoutEffect(() => {
+    const path = pathRef.current;
+    if (!path) return;
+    const target = held ? 1 : 0;
+    const start = position.current;
+    if (start === target) return;
+    const motion = window.matchMedia("(prefers-reduced-motion: no-preference)");
+    const draw = (value: number) => {
+      position.current = value;
+      path.setAttribute("d", doorPath(value));
+    };
+    if (!motion.matches) {
+      draw(target);
+      return;
+    }
+
+    // Write native SVG geometry (CSS `d` doesn't interpolate in WebKit).
+    // A reversal starts at the last drawn position, not the previous target.
+    const duration = 200 * Math.abs(target - start);
+    const startTime = performance.now();
+    let frame = requestAnimationFrame(animate);
+    function animate(now: number) {
+      const progress = Math.max(0, now - startTime) / duration;
+      if (progress >= 1 || !motion.matches) draw(target);
+      else {
+        draw(start + (target - start) * progress);
+        frame = requestAnimationFrame(animate);
+      }
+    }
+    function finish() {
+      cancelAnimationFrame(frame);
+      draw(target);
+    }
+    motion.addEventListener("change", finish);
+    return () => {
+      cancelAnimationFrame(frame);
+      motion.removeEventListener("change", finish);
+    };
+  }, [held]);
+
   return (
     <svg
       aria-hidden="true"
@@ -43,20 +101,40 @@ function GateDoor({ held }: { held: boolean }) {
       strokeLinejoin="round"
       data-slot="gate-door"
     >
-      <path d="M11 4H8a2 2 0 0 0-2 2v14" />
-      <path d={held ? "M11 20H2" : "M18 20H2"} />
-      <path d={held ? "M22 20H19" : "M22 20H18"} />
-      <path
-        data-panel=""
-        d={
-          held
-            ? "M11 4.562V20.719A1 1 0 0 0 12.242 21.689L19 20V5.562A2 2 0 0 0 17.485 3.622L13.485 2.622A2 2 0 0 0 11 4.562Z"
-            : "M6 6V20A1 1 0 0 0 6 20L18 20V6A2 2 0 0 0 16 4L8 4A2 2 0 0 0 6 6Z"
-        }
-      />
-      <path d={held ? "M14 12h.01" : "M10 12h.01"} />
+      <path ref={pathRef} data-panel="" d={CLOSED_DOOR} />
     </svg>
   );
+}
+
+function isHintVisible(hint: HTMLDivElement) {
+  if (document.hidden) return false;
+  const { left, right, top, bottom, width, height } = hint.getBoundingClientRect();
+  if (width === 0 || height === 0) return false;
+
+  // An exiting drawer still paints above the rack but is inert to hit testing.
+  const exitingDrawer = document.querySelector('[data-slot="drawer-content"][inert]');
+  const drawerBox = exitingDrawer?.getBoundingClientRect();
+  if (
+    drawerBox &&
+    left < drawerBox.right &&
+    right > drawerBox.left &&
+    top < drawerBox.bottom &&
+    bottom > drawerBox.top
+  ) {
+    return false;
+  }
+
+  // The tooltip can be in the layout but behind a drawer or clipped by the viewport.
+  // Test inside its rounded corners as well as at the center so the text is readable.
+  const inset = 6;
+  const points: [number, number][] = [
+    [left + inset, top + inset],
+    [right - inset, top + inset],
+    [left + inset, bottom - inset],
+    [right - inset, bottom - inset],
+    [left + width / 2, top + height / 2],
+  ];
+  return points.every(([x, y]) => document.elementFromPoint(x, y) === hint);
 }
 
 type GateKey = " " | "Enter";
@@ -78,6 +156,7 @@ export function HoldGate({
   const pointerOver = useRef(false);
   const focusVisible = useRef(false);
   const hintId = useId();
+  const hintRef = useRef<HTMLDivElement>(null);
   const [hintAvailable, setHintAvailable] = useState(() => !hasSeenHint());
   const [hintOpen, setHintOpen] = useState(false);
 
@@ -89,9 +168,15 @@ export function HoldGate({
     setHintOpen(false);
   }, []);
   useLayoutEffect(() => {
-    // Spend the allowance only once React has actually made the tooltip visible.
-    if (hintOpen) markHintSeen();
-  }, [hintOpen]);
+    const hint = hintRef.current;
+    if (!hintOpen || !hint) return;
+    // Let the browser scroll a newly focused button into view before checking the hint.
+    const frame = requestAnimationFrame(() => {
+      if (isHintVisible(hint)) markHintSeen();
+      else hideHint();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [hideHint, hintOpen]);
 
   function press(source: HoldInput) {
     if (input.current) return;
@@ -157,6 +242,7 @@ export function HoldGate({
       }}
     >
       <div
+        ref={hintRef}
         id={hintId}
         hidden={!hintOpen}
         role="tooltip"

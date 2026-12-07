@@ -1,10 +1,11 @@
-// Run against the Vite dev server with Playwright Chromium installed (see README).
+// Run against Vite with Playwright Chromium, or pass `webkit` to check door geometry.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-const [playwright, url = "http://127.0.0.1:5173/"] = process.argv.slice(2);
-const { chromium } = await import(playwright ?? "playwright");
-const browser = await chromium.launch();
+const [playwright, url = "http://127.0.0.1:5173/", engine = "chromium"] = process.argv.slice(2);
+assert(["chromium", "webkit"].includes(engine));
+const engines = await import(playwright ?? "playwright");
+const browser = await engines[engine].launch();
 const viewport = { width: 1440, height: 900 };
 const hintText =
   "To audition the envelope, connect ADSR’s Envelope Out to Amp’s Envelope In, then hold this button.";
@@ -58,6 +59,138 @@ async function checkHover({ blockedStorage }) {
   }
 }
 
+async function checkDrawerOcclusion() {
+  const page = await browser.newPage({ viewport: { width: 768, height: 900 } });
+  try {
+    await page.goto(url);
+    const gate = hold(page);
+    await page.getByRole("button", { name: "Connect modules", exact: true }).click();
+    const drawer = page.getByRole("dialog", { name: "Connect modules" });
+    await drawer.waitFor();
+    await drawer.evaluate(async (el) => {
+      await Promise.all(el.getAnimations().map((animation) => animation.finished));
+    });
+    await slider(page, "ADSR Release").focus();
+    await page.keyboard.press("Tab");
+    assert(
+      await gate.evaluate((el) => el === document.activeElement && el.matches(":focus-visible")),
+    );
+    assert(
+      await gate.evaluate((el) => {
+        const { left, right, top } = el.parentElement.getBoundingClientRect();
+        return Boolean(
+          document
+            .elementFromPoint((left + right) / 2, top - 10)
+            ?.closest('[data-slot="drawer-content"]'),
+        );
+      }),
+      "The drawer must cover the tooltip placement while Hold Gate is focused",
+    );
+    await settle(page);
+    assert(!(await hint(page).isVisible()));
+    const seen = () =>
+      page.evaluate(() => sessionStorage.getItem("synth_adsr_hold_gate_hint_seen"));
+    assert.equal(await seen(), null, "Occlusion must not spend the hint");
+    await page.getByRole("button", { name: "Close Connect modules" }).click();
+    await drawer.waitFor({ state: "detached" });
+    await gate.hover();
+    await hint(page).waitFor();
+    await settle(page);
+    assert.equal(await seen(), "true");
+    assert(
+      await gate.evaluate((el) => {
+        const tip = document.getElementById(el.getAttribute("aria-describedby"));
+        const { x, y, width, height } = tip.getBoundingClientRect();
+        return document.elementFromPoint(x + width / 2, y + height / 2) === tip;
+      }),
+    );
+    await page.keyboard.press("Escape");
+    await hint(page).waitFor({ state: "hidden" });
+    await page.reload();
+    await gate.hover();
+    await settle(page);
+    assert(!(await hint(page).isVisible()));
+  } finally {
+    await page.close();
+  }
+}
+
+async function sampleDoor(path, reduced) {
+  const gate = path.closest("button");
+  const doorX = () => path.getPointAtLength(0).x;
+  const nextFrame = () => new Promise(requestAnimationFrame);
+  const until = async (condition) => {
+    for (let i = 0; i < 60; i++) {
+      await nextFrame();
+      const x = doorX();
+      if (condition(x)) return x;
+    }
+    throw new Error(`Expected another door position, still at ${doorX()}`);
+  };
+  const key = (type) =>
+    gate.dispatchEvent(new KeyboardEvent(type, { key: "Enter", bubbles: true, cancelable: true }));
+  const onCommit = (type) =>
+    new Promise((resolve, reject) => {
+      const observer = new MutationObserver(() => {
+        clearTimeout(timeout);
+        observer.disconnect();
+        resolve(doorX());
+      });
+      const timeout = setTimeout(() => {
+        observer.disconnect();
+        reject(new Error(`Gate did not commit ${type}`));
+      }, 1000);
+      observer.observe(gate, { attributeFilter: ["data-held"] });
+      key(type);
+    });
+  if (reduced) {
+    const samples = [];
+    for (const type of ["keydown", "keyup"]) {
+      const atCommit = await onCommit(type);
+      await nextFrame();
+      await nextFrame();
+      samples.push([atCommit, doorX()]);
+    }
+    return samples;
+  }
+  const moving = (x) => 6 < x && x < 11;
+  const closed = doorX();
+  key("keydown");
+  const opening = await until(moving);
+  const open = await until((x) => x === 11);
+  key("keyup");
+  const closing = await until(moving);
+  await until((x) => x === 6);
+  key("keydown");
+  // Reverse inside the frame loop, not after a round trip through Playwright.
+  const beforeReverse = await until((x) => 7.5 < x && x < 10);
+  const atReverse = await onCommit("keyup");
+  const returning = await until((x) => 6 < x && x < beforeReverse);
+  const shut = await until((x) => x === 6);
+  return { closed, opening, open, closing, beforeReverse, atReverse, returning, shut };
+}
+
+async function checkDoorMotion(page) {
+  const panel = hold(page).locator("[data-panel]");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const geometry = await panel.evaluate(sampleDoor, false);
+  assert.equal(geometry.closed, 6);
+  assert.equal(geometry.open, 11);
+  assert.equal(geometry.shut, 6);
+  assert.equal(geometry.atReverse, geometry.beforeReverse, "Reversal must not jump at commit");
+  assert(geometry.returning < geometry.atReverse && geometry.returning > 6);
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const reduced = await panel.evaluate(sampleDoor, true);
+  assert.deepEqual(reduced, [
+    [11, 11],
+    [6, 6],
+  ]);
+  console.log(
+    `PASS ${engine} door geometry ${JSON.stringify(geometry)}; reduced motion ${JSON.stringify(reduced)}`,
+  );
+}
+
 async function checkTouch() {
   const page = await browser.newPage({ viewport, hasTouch: true, reducedMotion: "reduce" });
   try {
@@ -85,7 +218,7 @@ async function checkTouch() {
   }
 }
 
-try {
+async function checkAdsr() {
   const page = await browser.newPage({ viewport });
   page.setDefaultTimeout(6000);
   const errors = [];
@@ -127,26 +260,7 @@ try {
   const gatePanel = gate.locator("[data-panel]");
   const isHeld = async (expected) =>
     assert.equal(await gate.getAttribute("data-held"), String(expected));
-  const doorX = async () =>
-    Number(await gatePanel.evaluate((el) => getComputedStyle(el).d.match(/M (\S+)/)?.[1]));
-  const checkDoorPosition = (test) =>
-    page.waitForFunction(
-      (test) => {
-        const x = Number(
-          getComputedStyle(document.querySelector("[data-panel]")).d.match(/M (\S+)/)?.[1],
-        );
-        switch (test) {
-          case "closed":
-            return x === 6;
-          case "open":
-            return x === 11;
-          case "moving":
-            return 6 < x && x < 11;
-        }
-      },
-      test,
-      { polling: "raf" },
-    );
+  const doorX = () => gatePanel.evaluate((path) => path.getPointAtLength(0).x);
   const attack = slider(page, "ADSR Attack");
   const decay = slider(page, "ADSR Decay");
   const sustain = slider(page, "ADSR Sustain");
@@ -198,33 +312,7 @@ try {
   assert.equal(await gate.getAttribute("aria-describedby"), await hint(page).getAttribute("id"));
   await page.keyboard.press("Escape");
   await hint(page).waitFor({ state: "hidden" });
-  await page.keyboard.down("Space");
-  await isHeld(true);
-  await checkDoorPosition("moving");
-  await checkDoorPosition("open");
-  await page.keyboard.up("Space");
-  await isHeld(false);
-  await checkDoorPosition("moving");
-  await checkDoorPosition("closed");
-  // Pause an in-flight transition at an intermediate geometry, then reverse it.
-  await page.keyboard.down("Enter");
-  const halfway = await gatePanel.evaluate((panel) => {
-    const transition = panel.getAnimations()[0];
-    transition.pause();
-    transition.currentTime = 70;
-    return Number(getComputedStyle(panel).d.match(/M (\S+)/)?.[1]);
-  });
-  assert(6 < halfway && halfway < 11);
-  await page.keyboard.up("Enter");
-  await isHeld(false);
-  const reversed = await doorX();
-  assert(
-    6 < reversed && reversed <= halfway + 0.05,
-    `Expected reversal at ${halfway}, got ${reversed}`,
-  );
-  await checkDoorPosition("closed");
-
-  await page.emulateMedia({ reducedMotion: "reduce" });
+  await checkDoorMotion(page);
   await page.keyboard.down("Enter");
   await isHeld(true);
   assert.equal(await doorX(), 11);
@@ -444,9 +532,10 @@ try {
 
   await checkHover({ blockedStorage: false });
   await checkHover({ blockedStorage: true });
+  await checkDrawerOcclusion();
   await checkTouch();
   console.log(
-    "PASS hover-first hint, reload and denied-storage fallback, touch release and cancellation",
+    "PASS hover-first hint, 768px nonmodal drawer occlusion, reload and denied-storage fallback, touch release and cancellation",
   );
   await page.evaluate(async () => {
     await (await import("/src/audio/adsr.browser.ts")).runAdsrAudioRegression();
@@ -459,6 +548,17 @@ try {
     await (await import("/src/audio/adsr.browser.ts")).runAdsrAudioRegression();
   });
   console.log("PASS ADSR OfflineAudioContext with cancel-and-hold unavailable");
+}
+
+try {
+  if (engine === "webkit") {
+    const page = await browser.newPage({ viewport });
+    await page.goto(url);
+    await hold(page).focus();
+    await checkDoorMotion(page);
+  } else {
+    await checkAdsr();
+  }
 } finally {
   await browser.close();
 }
