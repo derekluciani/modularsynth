@@ -78,10 +78,17 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
   }, []);
 
   useEffect(() => {
+    let disposed = false;
     const ctx = new (
       window.AudioContext ||
       (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
     )();
+    // Autoplay suspension alone lets starting a source during patch restore wake the context.
+    // Explicitly suspend once before building the graph, even if it already reports suspended.
+    // Don't wait for suspension to settle: WebKit can leave it pending before first playback.
+    void ctx.suspend().catch((error) => {
+      if (!disposed) console.error("Failed to suspend AudioContext at startup:", error);
+    });
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 2048;
     analyser.connect(ctx.destination);
@@ -90,7 +97,6 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
     // oxlint-disable-next-line react/set-state-in-effect -- Publish the external audio graph created on mount without waiting for the worklet.
     setAudioGraph({ audioCtx: ctx, analyserNode: analyser, sequencerAudio });
 
-    let disposed = false;
     let worklet: AudioWorkletNode | undefined;
     let output: GainNode | undefined;
     const workletEvents = new AbortController();

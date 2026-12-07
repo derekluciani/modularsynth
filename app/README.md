@@ -105,6 +105,16 @@ node scripts/patch-drawer.browser.mjs /path/to/playwright/index.mjs http://local
 
 The script checks responsive layout, nonmodal interaction, focus and Escape ordering, patching, and MIDI Learn state. Use the URL printed by the dev server.
 
+## Patch audio startup regression (#66)
+
+With the dev server running and Playwright's Chromium installed, run from `app/`:
+
+```sh
+node scripts/patch-audio-start.browser.mjs /path/to/playwright/index.mjs http://127.0.0.1:5173/
+```
+
+The regression checks that preset loads and file imports stay silent before explicit playback under both strict and permissive autoplay policies, and that loading a patch does not suspend audio that is already running.
+
 ## Sequencer audio regression (#39)
 
 Run `vp run dev` and paste this in the Chromium DevTools console on the app page. It uses `OfflineAudioContext` to check independent Pitch/Gate routing, gate length and rests, Mute and Solo, effect tails, the unpatched drone, and manual pitch restoration after unplugging. It throws on failure.
