@@ -158,7 +158,7 @@ function App() {
               </MidiControls>
             </header>
             <Synth />
-            <footer className="mt-9 mb-4 flex items-center justify-between gap-2 text-xs font-light text-zinc-600">
+            <footer className="mt-2 mb-4 flex items-center justify-between gap-2 text-xs font-light text-zinc-600">
               <ThemeSelector currentTheme={currentTheme} onThemeChange={setCurrentTheme} />
               <a
                 href="https://github.com/derekluciani/modularsynth"

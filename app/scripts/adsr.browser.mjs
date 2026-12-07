@@ -93,15 +93,22 @@ async function checkLayout() {
       const footer = page.locator("main > footer");
       const theme = footer.getByRole("combobox");
       const credit = footer.getByRole("link", { name: "Created by Derek Luciani", exact: true });
-      const [themeBox, creditBox] = await Promise.all(
-        [theme, credit].map((el) => el.boundingBox()),
+      const [themeBox, creditBox, footerBox] = await Promise.all(
+        [theme, credit, footer].map((el) => el.boundingBox()),
       );
+      const { bottom: lastCardBottom, gap: moduleGap } = await slot(page, "card")
+        .filter({ has: speaker })
+        .evaluate((el) => ({
+          bottom: el.getBoundingClientRect().bottom,
+          gap: parseFloat(getComputedStyle(el.parentElement).rowGap),
+        }));
       const contentEdges = await page.locator("main").evaluate((el) => {
         const { left, right } = el.getBoundingClientRect();
         const { paddingLeft, paddingRight } = getComputedStyle(el);
         return { left: left + parseFloat(paddingLeft), right: right - parseFloat(paddingRight) };
       });
-      assert(themeBox && creditBox);
+      assert(themeBox && creditBox && footerBox);
+      near(footerBox.y - lastCardBottom, moduleGap, "Footer top gap matches the module card gap");
       near(themeBox.x, contentEdges.left, "Theme selector aligns with the main's left edge");
       near(right(creditBox), contentEdges.right, "Credit aligns with the main's right edge");
       near(midY(themeBox), midY(creditBox), "Theme selector and credit share one row");
