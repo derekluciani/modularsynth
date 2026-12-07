@@ -17,6 +17,7 @@ import { LFO } from "./components/modules/LFO";
 import { Amp } from "./components/modules/Amp";
 import { Delay } from "./components/modules/Delay";
 import { Random } from "./components/modules/Random";
+import { RingMod } from "./components/modules/RingMod";
 import { Distortion } from "./components/modules/Distortion";
 import { PatchBay } from "./components/PatchBay";
 import { SpectrumAnalyzer } from "./components/SpectrumAnalyzer";
@@ -57,6 +58,7 @@ const Synth = () => {
         <Distortion id="distort" name="Distortion" />
         <Delay id="delay" name="Delay" />
         <Random name="Random" />
+        <RingMod />
       </ModuleRow>
       <ModuleRow>
         <LFO id="lfo-1" name="LFO 1" />

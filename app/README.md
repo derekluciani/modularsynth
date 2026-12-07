@@ -25,6 +25,18 @@ With the dev server running and Playwright's Chromium installed, run from `app/`
 node scripts/enum-modulation.browser.mjs /path/to/playwright/index.mjs http://localhost:5173/
 ```
 
+## Ring Mod
+
+In **Connect modules**, patch a signal to **Ring Mod Audio In** and route **Ring Mod → Audio Out** onward. **Mix** blends the dry signal with the product of the input and a bipolar sine. The sine uses **Frequency** until a cable is connected to **Ring Mod Mod In**. Mod In sums its cables and takes over even if the patched signal is silent. Remove the last Mod In cable to unlock Frequency and return to the saved setting.
+
+With the dev server running and Playwright's Chromium installed, run from `app/`:
+
+```sh
+node scripts/ring-mod.browser.mjs /path/to/playwright/index.mjs http://127.0.0.1:5173/
+```
+
+The regression checks the rack, patching, MIDI pickup, persistence, legacy patches, and sidebands and smoothing with real `OfflineAudioContext` rendering.
+
 ## MIDI Learn
 
 On a secure page in a browser that supports Web MIDI, select **MIDI** in the header and grant access. The button is hidden in narrow layouts. Choose a connected input the first time. After a reload, opening **MIDI** restores the last input that opened successfully, by its exact Web MIDI ID. If it’s unplugged, the app waits for that input and reconnects it even with the panel closed. It won’t pick another controller automatically. If the port can’t open, select it again or unplug and reconnect it to retry. MIDI access and reconnection do not start audio.
