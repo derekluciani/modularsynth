@@ -1,8 +1,10 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import { ADSR_GATE_IN, ADSR_ID } from "./adsr";
 import { createPatchConnections, enumCableError, hasSequencePitch } from "./patching";
 import { parsePatch } from "./parsePatch";
 import { preparePatchLoad } from "./patchLoad";
 import { createSequencerRouting } from "./sequencerAudio";
+import { makeNote, parsePattern } from "./sequencerPattern";
 import { createSequencerTransport } from "./sequencerTransport";
 import type { AudioModuleRegistryItem } from "./types";
 
@@ -257,6 +259,54 @@ it("routes independent voices, removes only the last cable's track, and keeps ot
   cables.clear();
   expect(drone.ports.gate.value).toBe(1);
   expect(transport.getSnapshot().tracks).toEqual([]);
+});
+
+it("adds and removes a direct voice route without restarting the track patched to ADSR", () => {
+  const { cables, context, createConstantSource, makeModule } = setup();
+  let now = 0;
+  const transport = createSequencerTransport({
+    now: () => now,
+    isRunning: () => true,
+    resume: vi.fn(),
+  });
+  const { module: sequencer } = makeModule("sequencer", "Sequencer");
+  sequencer.sequencePorts = createSequencerRouting(context, transport);
+  const { module: adsr } = makeModule(ADSR_ID, "ADSR");
+  const planGates = vi.fn();
+  adsr.envelopeGateInput = { planGates };
+  const { module: oscillator, node } = makeModule("osc-2", "Oscillator");
+  oscillator.sequencePorts = {
+    kind: "oscillator",
+    pitch: node.gain,
+    knobGain: node.gain,
+    gate: node.gain,
+    suppress: vi.fn(),
+  };
+  const patch = (
+    sourceNodeName: string,
+    destModule: AudioModuleRegistryItem,
+    destInputName: string,
+  ) => cables.connect({ sourceModule: sequencer, sourceNodeName, destModule, destInputName });
+
+  expect(patch("gate-osc-2", adsr, ADSR_GATE_IN)).toBe(true);
+  expect(createConstantSource).not.toHaveBeenCalled();
+  const note = makeNote({ name: "A", octave: 4 });
+  const pattern = parsePattern({ steps: [note], loopLength: 1 });
+  transport.updatePattern("osc-2", () => pattern);
+  transport.play();
+  now = 0.05;
+  transport.tick();
+  expect(patch("pitch", oscillator, "sequencePitch")).toBe(true);
+  const [pitchSignal] = createConstantSource.mock.results.map(({ value }) => value);
+  expect(pitchSignal.offset.setValueAtTime).toHaveBeenCalledWith(440, now);
+  expect(transport.getSnapshot().tracks[0]).toMatchObject({ pattern, playhead: 0 });
+  const [gate, pitch] = cables.getConnections();
+  cables.disconnect(pitch.id);
+  expect(transport.getSnapshot().tracks[0]).toMatchObject({ pattern, playhead: 0 });
+  expect(planGates).toHaveBeenLastCalledWith([{ start: 0.01, end: expect.closeTo(0.235) }], now);
+  cables.disconnect(gate.id);
+  expect(planGates).toHaveBeenLastCalledWith([], now);
+  expect(transport.getSnapshot()).toMatchObject({ tracks: [], transport: { kind: "stopped" } });
 });
 
 it("only connects LFO and Random output to an unoccupied enum port", () => {

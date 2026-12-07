@@ -1,3 +1,4 @@
+import type { EnvelopeGateIn, EnvelopeOut } from "./adsr";
 import type { EnumDestination } from "./enumModulation";
 import type { createRingMod } from "./ringMod";
 import type { OscillatorId } from "./sequencerPattern";
@@ -17,6 +18,7 @@ export type ModuleType =
   | "Oscillator"
   | "Filter"
   | "LFO"
+  | "ADSR"
   | "Random"
   | "RingMod"
   | "Delay"
@@ -34,6 +36,9 @@ export interface AudioModuleRegistryItem {
   setState: (state: Record<string, unknown>) => void;
   enumDestination?: EnumDestination;
   ringMod?: Pick<ReturnType<typeof createRingMod>, "connectModulator">;
+  envelopeOutput?: EnvelopeOut;
+  envelopeGateInput?: EnvelopeGateIn;
+  envelopeInput?: AudioParam;
   sequencePorts?:
     | {
         kind: "source";
@@ -42,6 +47,7 @@ export interface AudioModuleRegistryItem {
           output: SequenceOutput;
           destination: OscillatorSequencePorts;
         }) => () => void;
+        connectEnvelopeGate: (id: OscillatorId, destination: EnvelopeGateIn) => () => void;
       }
     | OscillatorSequencePorts;
 }

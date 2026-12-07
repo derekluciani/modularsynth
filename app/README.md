@@ -15,6 +15,23 @@ Choose **Load → Melody + Drone**, press **Play** on the Sequencer to hear the 
 
 Tracks share BPM and transport but have separate step rates, loop lengths, and gate lengths. Click a step, select a note and octave or **Rest**, then choose **Save** to commit it. **Mute** silences the track without stopping it. **Solo** lets one track play on its own, even if it is muted. Patches save each track’s Mute setting, but never Solo or playback state.
 
+## Envelope
+
+Attack, Decay and Release default to 1 ms, and Sustain defaults to 0%. A patch that omits a setting uses that minimum. The **Basic Patch + ADSR** factory preset instead sets Attack to 10 ms, Decay to 100 ms, Sustain to 70%, and Release to 200 ms so you can hear each phase.
+
+1. Set your speakers or headphones to a safe level, then choose **Load → Basic Patch + ADSR**. The audio path is still Oscillator 1 → Filter 1 → Amp → Audio Out, but it starts silent because **Envelope → Envelope Out** controls **Amp Envelope In**.
+2. Press and hold the door button (**Hold Gate**; use Space or Enter from the keyboard). Listen to the Attack and Decay as the sound reaches the Sustain level. Let go to hear the Release. Adjust the sliders and try again. **Output Gain** still sets the peak gain.
+3. Open **Connect modules**. Choose **Sequencer → Oscillator 1 Gate** as the source and the Envelope module’s **Gate In** (shown as **Envelope Gate In**) as the destination, then select **Add Patch**. Add notes to the Oscillator 1 track and press **Play**. You can also connect **Sequencer → Oscillator 2 Gate** to the same **Envelope Gate In** and program a second pattern. Overlapping track gates share one envelope: Release starts when the last eligible gate closes. Try Mute, Solo and Stop, or hold the manual gate while the sequencer runs.
+4. Do not patch **Sequencer → Gate** directly to the oscillator’s own **Gate**: that would silence the oscillator before you could hear the release tail. Add **Sequencer → Pitch** to **Sequence Pitch** if you want to sequence the oscillator’s tuning as well. Save or export the patch to keep the sliders, cables and patterns, not the sounding gate or playback.
+
+With the dev server running and Playwright's Chromium installed, run from `app/` to check the UI, persistence and deterministic Web Audio timing:
+
+```sh
+node scripts/adsr.browser.mjs /path/to/playwright/index.mjs http://127.0.0.1:5173/
+```
+
+With Playwright WebKit installed, append `webkit` to run the responsive layout, tooltip geometry, and door motion checks (including reduced motion) in WebKit.
+
 ## Shape and Type modulation
 
 In **Connect modules**, patch an LFO or Random output to an oscillator or LFO's **Shape**, or a filter's **Type**. The source's output level (after its Amount or Level control) selects the current option. Each dropdown accepts one cable; LFO Shape routes cannot loop. Remove the cable to restore the manual choice. Save and Export keep the cable and the manual choice, not the current modulated option.

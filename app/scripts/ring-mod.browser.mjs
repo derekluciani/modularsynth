@@ -338,7 +338,11 @@ try {
     "Melody + Drone",
   ];
   await button("Load").click();
-  assert.deepEqual((await page.getByRole("menuitem").allTextContents()).slice(0, -2), factoryNames);
+  assert.deepEqual((await page.getByRole("menuitem").allTextContents()).slice(0, -2), [
+    factoryNames[0],
+    "Basic Patch + ADSR",
+    ...factoryNames.slice(1),
+  ]);
   await page.keyboard.press("Escape");
   for (const name of [...factoryNames, "Drone"]) {
     const patch = JSON.parse(

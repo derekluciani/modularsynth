@@ -14,6 +14,7 @@ import { Sequencer } from "./components/modules/Sequencer";
 import { AudioOut } from "./components/modules/AudioOut";
 import { Filter } from "./components/modules/Filter";
 import { LFO } from "./components/modules/LFO";
+import { Adsr } from "./components/modules/Adsr";
 import { Amp } from "./components/modules/Amp";
 import { Delay } from "./components/modules/Delay";
 import { Random } from "./components/modules/Random";
@@ -64,6 +65,7 @@ const Synth = () => {
         <LFO id="lfo-1" name="LFO 1" />
         <LFO id="lfo-2" name="LFO 2" />
         <LFO id="lfo-3" name="LFO 3" />
+        <Adsr />
         <Amp id="amp" name="Amp" />
         <AudioOut id="speaker" />
       </ModuleRow>
@@ -134,7 +136,7 @@ function App() {
                 <h1 className="text-zinc-100 text-3xl font-bold tracking-tight">
                   Modular Synthesizer
                 </h1>
-                <span className="text-md font-serif text-zinc-500">v2.8</span>
+                <span className="text-md font-serif text-zinc-500">v2.9</span>
               </div>
               <MidiControls
                 actionsRef={headerActions}
@@ -156,18 +158,16 @@ function App() {
               </MidiControls>
             </header>
             <Synth />
-            <footer className="flex flex-col justify-center items-center gap-4 font-light text-zinc-600 text-xs mt-9 mb-4">
+            <footer className="mt-2 mb-4 flex items-center justify-between gap-2 text-xs font-light text-zinc-600">
               <ThemeSelector currentTheme={currentTheme} onThemeChange={setCurrentTheme} />
-              <div>
-                <a
-                  href="https://github.com/derekluciani/modularsynth"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="hover:underline text-zinc-600 hover:text-zinc-600"
-                >
-                  Created by Derek Luciani
-                </a>
-              </div>
+              <a
+                href="https://github.com/derekluciani/modularsynth"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-w-0 text-right text-zinc-600 hover:text-zinc-600 hover:underline"
+              >
+                Created by Derek Luciani
+              </a>
             </footer>
           </main>
           <PatchBay

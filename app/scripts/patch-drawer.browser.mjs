@@ -106,8 +106,11 @@ try {
   );
   await assertCloseStyle(close(page), true);
 
+  const footer = page.locator("main > footer");
   await page.keyboard.press("Shift+Tab");
-  await focused(page, page.getByRole("combobox").filter({ hasText: "Theme:" }));
+  await focused(page, footer.getByRole("link", { name: "Created by Derek Luciani", exact: true }));
+  await page.keyboard.press("Shift+Tab");
+  await focused(page, footer.getByRole("combobox"));
   await page.keyboard.press("Escape");
   assert(await drawer(page).isVisible(), "Escape outside must leave the drawer open");
   const initialLevel = await level.getAttribute("aria-valuenow");

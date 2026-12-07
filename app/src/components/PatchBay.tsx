@@ -4,9 +4,17 @@ import {
   allowsCable,
   enumCableError,
   getEnumPort,
+  isControlInput,
   SEQUENCE_INPUTS,
   SEQUENCE_OUTPUTS,
 } from "../audio/patching";
+import {
+  ADSR_ENVELOPE_OUT,
+  ADSR_GATE_IN,
+  ADSR_ID,
+  ADSR_NAME,
+  AMP_ENVELOPE_IN,
+} from "../audio/adsr";
 import { SEQUENCER_ID } from "../audio/sequencerPattern";
 import { RING_MOD_ID, RING_MOD_INPUTS, RING_MOD_NAME } from "../audio/ringMod";
 import { DrawerClose, DrawerContent, DrawerTitle } from "./ui/drawer";
@@ -34,7 +42,7 @@ import {
 } from "./ui/alert-dialog";
 
 const sequenceInputs = Object.entries(SEQUENCE_INPUTS);
-const sequenceOutputs = Object.entries(SEQUENCE_OUTPUTS);
+const sequenceOutputs = SEQUENCE_OUTPUTS;
 const enumCableMessages = {
   "unsupported-source": "Shape and Type can only be modulated by LFO or Random outputs.",
   occupied: "Remove the existing cable from this destination first.",
@@ -44,12 +52,22 @@ const sourceLabel = (id: string, port: string) => {
   if (id === SEQUENCER_ID)
     return `Sequencer → ${sequenceOutputs.find(([name]) => name === port)?.[1] ?? port}`;
   if (id === RING_MOD_ID) return `${RING_MOD_NAME} → Audio Out`;
+  if (id === ADSR_ID) return `${ADSR_NAME} → Envelope Out`;
   return id;
 };
-const destinationName = (id: string) => (id === RING_MOD_ID ? RING_MOD_NAME : id);
+const destinationName = (id: string, port: string) => {
+  if (id === RING_MOD_ID) return RING_MOD_NAME;
+  if (id === ADSR_ID) return ADSR_NAME;
+  if (id === "amp" && port === AMP_ENVELOPE_IN) return "Amp";
+  return id;
+};
 const ringModInputs = new Map(Object.entries(RING_MOD_INPUTS));
-const ringModInputLabel = (id: string, port: string) =>
-  id === RING_MOD_ID ? (ringModInputs.get(port) ?? port) : port;
+const destinationPortLabel = (id: string, port: string) => {
+  if (id === RING_MOD_ID) return ringModInputs.get(port) ?? port;
+  if (port === ADSR_GATE_IN) return "Gate In";
+  if (port === AMP_ENVELOPE_IN) return "Envelope In";
+  return port;
+};
 
 export function PatchBay({
   open,
@@ -91,7 +109,9 @@ export function PatchBay({
     const names =
       mod.sequencePorts?.kind === "source"
         ? sequenceOutputs.map(([name]) => name)
-        : Object.keys(mod.outputs);
+        : mod.envelopeOutput
+          ? [ADSR_ENVELOPE_OUT]
+          : Object.keys(mod.outputs);
     return names.map((node) => ({ id: mod.id, node, label: sourceLabel(mod.id, node) }));
   });
 
@@ -99,8 +119,19 @@ export function PatchBay({
     const [sourceId, sourceNodeName] = source.split(":");
     const sourceModule = modules[sourceId];
     const destModule = modules[destId];
-    if (destModule && getEnumPort(destModule)?.name === destInputName) return true;
-    if (!sourceModule) return !source && !Object.hasOwn(SEQUENCE_INPUTS, destInputName);
+    if (
+      destModule &&
+      getEnumPort(destModule)?.name === destInputName &&
+      sourceModule?.type !== "ADSR"
+    )
+      return true;
+    if (!sourceModule)
+      return (
+        !source &&
+        (!isControlInput(destInputName) ||
+          destInputName === ADSR_GATE_IN ||
+          destInputName === AMP_ENVELOPE_IN)
+      );
     return !!destModule && allowsCable({ sourceModule, sourceNodeName, destModule, destInputName });
   };
   const hasDestination = canSelectDestination(selectedSourceId, selectedDestId, selectedDestInput);
@@ -116,8 +147,8 @@ export function PatchBay({
         // If module has only one audio input, use just the module ID as label.
         label:
           audioInputs.length === 1
-            ? destinationName(modId)
-            : `${destinationName(modId)} ${ringModInputLabel(modId, inputName)}`,
+            ? destinationName(modId, inputName)
+            : `${destinationName(modId, inputName)} ${destinationPortLabel(modId, inputName)}`,
       }));
     })
     .filter(({ id, input }) => canSelectDestination(selectedSourceId, id, input));
@@ -129,7 +160,17 @@ export function PatchBay({
         ...Object.keys(mod.params).map((name) => [name, name]),
         ...(mod.sequencePorts?.kind === "oscillator" ? sequenceInputs : []),
         ...(enumPort ? [[enumPort.name, enumPort.label]] : []),
-      ].map(([input, label]) => ({ id: modId, input, label: `${modId} ${label}` }));
+        ...(mod.envelopeGateInput
+          ? [[ADSR_GATE_IN, destinationPortLabel(modId, ADSR_GATE_IN)]]
+          : []),
+        ...(mod.envelopeInput
+          ? [[AMP_ENVELOPE_IN, destinationPortLabel(modId, AMP_ENVELOPE_IN)]]
+          : []),
+      ].map(([input, label]) => ({
+        id: modId,
+        input,
+        label: `${destinationName(modId, input)} ${label}`,
+      }));
     })
     .filter(({ id, input }) => canSelectDestination(selectedSourceId, id, input));
 
@@ -364,19 +405,19 @@ export function PatchBay({
                     </span>
                     <span className="text-zinc-500">→</span>
                     <span className="text-zinc-300 font-mono">
-                      {destinationName(conn.destModuleId)}
+                      {destinationName(conn.destModuleId, conn.destInputName)}
                     </span>
                     <span className="text-zinc-400 text-xs">
                       (
                       {sequenceInputs.find(([name]) => name === conn.destInputName)?.[1] ??
-                        ringModInputLabel(conn.destModuleId, conn.destInputName)}
+                        destinationPortLabel(conn.destModuleId, conn.destInputName)}
                       )
                     </span>
                   </div>
                   <Button
                     variant="ghost"
                     size="icon"
-                    aria-label={`Remove cable from ${sourceLabel(conn.sourceModuleId, conn.sourceNodeName)} to ${destinationName(conn.destModuleId)} ${ringModInputLabel(conn.destModuleId, conn.destInputName)}`}
+                    aria-label={`Remove cable from ${sourceLabel(conn.sourceModuleId, conn.sourceNodeName)} to ${destinationName(conn.destModuleId, conn.destInputName)} ${destinationPortLabel(conn.destModuleId, conn.destInputName)}`}
                     onClick={() => disconnect(conn.id)}
                     className="h-6 w-6 text-zinc-500 hover:text-red-400 hover:bg-zinc-700/50 focus-visible:ring-zinc-500"
                   >
