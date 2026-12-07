@@ -1,4 +1,5 @@
-import { isOscillatorId, SEQUENCER_ID } from "./sequencerPattern";
+import { ADSR_ENVELOPE_OUT, ADSR_GATE_IN, AMP_ENVELOPE_IN } from "./adsr";
+import { isOscillatorId, OSCILLATOR_IDS, oscillatorLabel, SEQUENCER_ID } from "./sequencerPattern";
 import type { AudioModuleRegistryItem, Connection } from "./types";
 
 const AMPLITUDE_SMOOTHING_SECONDS = 0.002;
@@ -94,7 +95,11 @@ export function enumCableError(ports: CablePorts, connections: readonly CableEnd
   }
 }
 
-export const SEQUENCE_OUTPUTS = { pitch: "Pitch", gate: "Gate" };
+export const SEQUENCE_OUTPUTS = [
+  ["pitch", "Pitch"],
+  ["gate", "Gate"],
+  ...OSCILLATOR_IDS.map((id) => [`gate-${id}`, `${oscillatorLabel(id)} Gate`]),
+];
 export const SEQUENCE_INPUTS = { sequencePitch: "Sequence Pitch", gate: "Gate" };
 
 export function hasSequencePitch(connections: readonly Connection[], oscillatorId: string) {
@@ -110,14 +115,19 @@ export function hasSequencePitch(connections: readonly Connection[], oscillatorI
 function sequenceRoute({ sourceModule, sourceNodeName, destModule, destInputName }: CablePorts) {
   const source = sourceModule.sequencePorts;
   const destination = destModule.sequencePorts;
-  const id = destModule.id;
+  if (sourceModule.type !== "Sequencer" || source?.kind !== "source") return;
+  const gateTrack = sourceNodeName.startsWith("gate-") ? sourceNodeName.slice(5) : "";
+  const gateInput = destModule.envelopeGateInput;
   if (
-    sourceModule.type !== "Sequencer" ||
-    source?.kind !== "source" ||
-    destModule.type !== "Oscillator" ||
-    destination?.kind !== "oscillator" ||
-    !isOscillatorId(id)
-  )
+    destModule.type === "ADSR" &&
+    destInputName === ADSR_GATE_IN &&
+    gateInput &&
+    isOscillatorId(gateTrack)
+  ) {
+    return () => source.connectEnvelopeGate(gateTrack, gateInput);
+  }
+  const id = destModule.id;
+  if (destModule.type !== "Oscillator" || destination?.kind !== "oscillator" || !isOscillatorId(id))
     return;
   if (
     (sourceNodeName === "pitch" && destInputName === "sequencePitch") ||
@@ -127,13 +137,33 @@ function sequenceRoute({ sourceModule, sourceNodeName, destModule, destInputName
   }
 }
 
+export function isControlInput(name: string) {
+  return name === ADSR_GATE_IN || name === AMP_ENVELOPE_IN || Object.hasOwn(SEQUENCE_INPUTS, name);
+}
+
+function envelopeRoute({ sourceModule, sourceNodeName, destModule, destInputName }: CablePorts) {
+  const source = sourceModule.envelopeOutput;
+  const dest = destModule.envelopeInput;
+  if (
+    sourceModule.type === "ADSR" &&
+    sourceNodeName === ADSR_ENVELOPE_OUT &&
+    source &&
+    destModule.type === "Amp" &&
+    destInputName === AMP_ENVELOPE_IN &&
+    dest
+  ) {
+    return () => source.connect(dest);
+  }
+}
+
 export function allowsCable(ports: CablePorts) {
+  if (ports.sourceModule.type === "ADSR") return envelopeRoute(ports) !== undefined;
   if (getEnumPort(ports.destModule)?.name === ports.destInputName) {
     return enumCableError(ports, []) === undefined;
   }
   return ports.sourceModule.type === "Sequencer"
     ? sequenceRoute(ports) !== undefined
-    : !Object.hasOwn(SEQUENCE_INPUTS, ports.destInputName);
+    : !isControlInput(ports.destInputName);
 }
 
 export function createPatchConnections() {
@@ -150,15 +180,14 @@ export function createPatchConnections() {
     if (cables.has(id)) return false;
     const connection = { id, ...cableEndpoints(ports) };
 
-    if (sourceModule.type === "Sequencer") {
+    const attach = sequenceRoute(ports) ?? envelopeRoute(ports);
+    if (attach) {
       try {
-        const attach = sequenceRoute(ports);
-        if (!attach) return false;
         const detach = attach();
         cables.set(id, { connection: { ...connection, isParam: true }, detach });
         return true;
       } catch (err) {
-        console.error("Error making sequence connection:", err);
+        console.error("Error making control connection:", err);
         return false;
       }
     }

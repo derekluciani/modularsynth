@@ -8,6 +8,7 @@ import type {
   RandomWorklet,
   SerializedConnection,
 } from "../audio/types";
+import { ADSR_ID } from "../audio/adsr";
 import { createPatchConnections, hasSequencePitch } from "../audio/patching";
 import { DEFAULT_PATCH } from "../audio/defaultPatch";
 import { parsePatch } from "../audio/parsePatch";
@@ -258,9 +259,10 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
   const applyReadyPatch = useCallback(() => {
     if (patchLoad.kind !== "waiting" || latestLoad.current !== patchLoad || !sequencer) return;
     const { patch } = patchLoad;
-    // Ring Mod also needs state applied when a legacy patch omits it.
+    // New modules also need defaults applied when a legacy patch omits them.
     const ringMod = getModule(modules, RING_MOD_ID);
-    if (!ringMod) return;
+    const adsr = getModule(modules, ADSR_ID);
+    if (!ringMod || !adsr) return;
     const prepared = preparePatchLoad(patch, modules);
     if (prepared.kind === "waiting") return;
     if (prepared.needsRandomAudio) {
@@ -282,6 +284,7 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
       if (id !== SEQUENCER_ID) getModule(modules, id)?.setState(state);
     }
     if (!Object.hasOwn(patch.modules, RING_MOD_ID)) ringMod.setState({});
+    if (!Object.hasOwn(patch.modules, ADSR_ID)) adsr.setState({});
 
     // Let parameter effects run before connecting the patch's cables. Only another
     // accepted patch or a graph reset can cancel this restore, not a pending request.

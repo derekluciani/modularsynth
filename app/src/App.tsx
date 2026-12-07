@@ -14,6 +14,7 @@ import { Sequencer } from "./components/modules/Sequencer";
 import { AudioOut } from "./components/modules/AudioOut";
 import { Filter } from "./components/modules/Filter";
 import { LFO } from "./components/modules/LFO";
+import { Adsr } from "./components/modules/Adsr";
 import { Amp } from "./components/modules/Amp";
 import { Delay } from "./components/modules/Delay";
 import { Random } from "./components/modules/Random";
@@ -64,6 +65,7 @@ const Synth = () => {
         <LFO id="lfo-1" name="LFO 1" />
         <LFO id="lfo-2" name="LFO 2" />
         <LFO id="lfo-3" name="LFO 3" />
+        <Adsr />
         <Amp id="amp" name="Amp" />
         <AudioOut id="speaker" />
       </ModuleRow>

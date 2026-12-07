@@ -1,0 +1,5 @@
+@media (prefers-reduced-motion: no-preference) {
+  [data-slot="gate-door"] path {
+    transition: d 200ms ease-out;
+  }
+}

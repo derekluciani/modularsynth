@@ -67,44 +67,64 @@ export function createSequencerRouting(
   context: BaseAudioContext,
   transport: ReturnType<typeof createSequencerTransport>,
 ) {
-  const tracks = new Map<
-    OscillatorId,
-    {
-      signals: ReturnType<typeof createSequencerSignals>;
-      cables: Set<SequenceOutput>;
-    }
-  >();
+  type VoiceRoutes = { signals: ReturnType<typeof createSequencerSignals>; users: number };
+  type Routes = { voice: VoiceRoutes | null; envelopeGates: number };
+  const tracks = new Map<OscillatorId, Routes>();
+  function removeIfUnused(id: OscillatorId, routes: Routes) {
+    if (routes.voice || routes.envelopeGates > 0) return;
+    tracks.delete(id);
+    transport.detach(id);
+  }
   return {
     kind: "source",
     connect({ id, output, destination }) {
       const existing = tracks.get(id);
-      const track = existing ?? {
+      const routes = existing ?? { voice: null, envelopeGates: 0 };
+      const voice = routes.voice ?? {
         signals: createSequencerSignals(context, destination),
-        cables: new Set<SequenceOutput>(),
+        users: 0,
       };
       let disconnect: () => void;
       try {
-        disconnect = track.signals.connect(output);
+        disconnect = voice.signals.connect(output);
       } catch (error) {
-        if (!existing) track.signals.dispose();
+        if (!routes.voice) voice.signals.dispose();
         throw error;
       }
-      track.cables.add(output);
       if (!existing) {
-        tracks.set(id, track);
-        transport.attach(id, track.signals.automation);
+        tracks.set(id, routes);
+        transport.attach(id, voice.signals.automation);
+      } else if (!routes.voice) {
+        transport.setTrackAudio(id, voice.signals.automation);
       }
+      routes.voice = voice;
+      voice.users++;
       return () => {
         try {
           disconnect();
         } finally {
-          track.cables.delete(output);
-          if (track.cables.size === 0) {
-            tracks.delete(id);
-            transport.detach(id);
-            track.signals.dispose();
+          if (--voice.users === 0) {
+            transport.setTrackAudio(id, null);
+            voice.signals.dispose();
+            routes.voice = null;
           }
+          removeIfUnused(id, routes);
         }
+      };
+    },
+    connectEnvelopeGate(id, destination) {
+      const existing = tracks.get(id);
+      const routes = existing ?? { voice: null, envelopeGates: 0 };
+      if (!existing) {
+        tracks.set(id, routes);
+        transport.attach(id);
+      }
+      routes.envelopeGates++;
+      const disconnect = transport.connectEnvelopeGate(id, destination);
+      return () => {
+        routes.envelopeGates--;
+        removeIfUnused(id, routes);
+        disconnect();
       };
     },
   } satisfies NonNullable<AudioModuleRegistryItem["sequencePorts"]>;

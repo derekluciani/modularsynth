@@ -5,10 +5,23 @@ import mindScan from "./Mind Scan.json";
 // import drone from './Drone.json';
 import onTheRun from "./On The Run.json";
 import melodyAndDrone from "./Melody + Drone.json";
+import { ADSR_ENVELOPE_OUT, ADSR_ID, AMP_ENVELOPE_IN, parseAdsrSettings } from "../../audio/adsr";
 import type { Patch } from "../../audio/types";
+
+const basicPatchWithAdsr: Patch = {
+  ...basicPatch,
+  name: "Basic Patch + ADSR",
+  patchID: 1796615753258,
+  modules: { ...basicPatch.modules, [ADSR_ID]: parseAdsrSettings({}) },
+  connections: [
+    ...basicPatch.connections,
+    { sourceId: ADSR_ID, sourceNode: ADSR_ENVELOPE_OUT, destId: "amp", destInput: AMP_ENVELOPE_IN },
+  ],
+};
 
 export const defaultPresets: readonly Patch[] = [
   basicPatch,
+  basicPatchWithAdsr,
   upsideDown,
   mindScan,
   drive,

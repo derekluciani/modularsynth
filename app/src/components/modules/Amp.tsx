@@ -3,6 +3,7 @@ import { useAudioContext } from "../../context/AudioContext";
 import { useAudioModule } from "../../audio/useAudioModule";
 import { linearSlider } from "../../midi/parameter";
 import { useContinuousParameter } from "../../midi/useContinuousParameter";
+import { createAmpStages } from "../../audio/adsr";
 import { DEFAULT_PATCH } from "../../audio/defaultPatch";
 import { Card, CardContent, CardHeader, CardTitle } from "../ui/card";
 import { Slider } from "../ui/slider";
@@ -33,35 +34,23 @@ export const Amp: React.FC<AmpProps> = ({ id, name }) => {
     defaultValues.gain ?? 0.5,
   );
 
-  const [nodes, setNodes] = useState<{ gain: GainNode } | null>(null);
-  const nodesRef = useRef<{ gain: GainNode } | null>(null);
+  const [nodes, setNodes] = useState<ReturnType<typeof createAmpStages> | null>(null);
+  const gainRef = useRef(gain);
 
   useEffect(() => {
     if (!audioCtx) return;
-
-    const gainNode = audioCtx.createGain();
-    gainNode.gain.value = gain;
-
-    nodesRef.current = { gain: gainNode };
-    setNodes({ gain: gainNode });
-
-    return () => {
-      gainNode.disconnect();
-    };
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
+    const stages = createAmpStages(audioCtx, gainRef.current);
+    // oxlint-disable-next-line react/set-state-in-effect -- Register the newly created Web Audio graph.
+    setNodes(stages);
+    return () => stages.dispose();
   }, [audioCtx]);
 
   useEffect(() => {
+    gainRef.current = gain;
     if (nodes && audioCtx) {
-      nodes.gain.gain.setTargetAtTime(gain, audioCtx.currentTime, 0.01);
+      nodes.input.gain.setTargetAtTime(gain, audioCtx.currentTime, 0.01);
     }
   }, [gain, audioCtx, nodes]);
-
-  // Refs for state access in moduleDef
-  const gainRef = useRef(gain);
-  useEffect(() => {
-    gainRef.current = gain;
-  }, [gain]);
 
   const moduleDef = useMemo(
     () =>
@@ -69,15 +58,16 @@ export const Amp: React.FC<AmpProps> = ({ id, name }) => {
         ? {
             type: "Amp" as const,
             inputs: {
-              input: nodes.gain,
-              gain: nodes.gain.gain, // Modulation input for AM / tremolo
+              input: nodes.input,
+              gain: nodes.input.gain, // Modulation input for AM / tremolo
             },
             outputs: {
-              output: nodes.gain,
+              output: nodes.output,
             },
             params: {
-              gain: nodes.gain.gain,
+              gain: nodes.input.gain,
             },
+            envelopeInput: nodes.envelopeInput,
             getState: () => ({ gain: gainRef.current }),
             setState: (state: Record<string, unknown>) => {
               if (typeof state.gain === "number" && Number.isFinite(state.gain))

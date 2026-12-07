@@ -1,3 +1,4 @@
+import { ADSR_ID } from "./adsr";
 import { DEFAULT_PATCH } from "./defaultPatch";
 import { allowsCable, cableEndpoints, enumCableError, getEnumPort } from "./patching";
 import { SEQUENCER_ID } from "./sequencerPattern";
@@ -16,10 +17,11 @@ export function getModule(modules: Modules, id: string) {
 }
 
 function isKnownModule(modules: Modules, id: string) {
-  // The legacy default patch omits Sequencer and Ring Mod, but both are fixed rack modules.
+  // Older patches omit some fixed rack modules.
   return (
     id === SEQUENCER_ID ||
     id === RING_MOD_ID ||
+    id === ADSR_ID ||
     Object.hasOwn(DEFAULT_PATCH.modules, id) ||
     !!getModule(modules, id)
   );

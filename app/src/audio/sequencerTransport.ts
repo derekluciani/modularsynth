@@ -1,3 +1,4 @@
+import type { EnvelopeGateIn, GateWindow } from "./adsr";
 import {
   noteFrequency,
   OSCILLATOR_IDS,
@@ -46,7 +47,7 @@ type TrackRun = {
 };
 
 type Track = {
-  audio: TrackAudio;
+  audio: TrackAudio | null;
   pattern: Pattern;
   run: TrackRun | null;
   lastFrequency: number | null;
@@ -63,6 +64,7 @@ export function createSequencerTransport(clock: AudioClock) {
   let bpm = parseBpm(undefined);
   let snapshot: Snapshot = { bpm, tracks: [], transport };
   const tracks = new Map<OscillatorId, Track>();
+  const gateDestinations = new Map<EnvelopeGateIn, Set<OscillatorId>>();
   let solo: OscillatorId | null = null;
   let beatAnchor = { time: 0, beat: 0 };
   let commandRevision = 0;
@@ -136,7 +138,7 @@ export function createSequencerTransport(clock: AudioClock) {
         const frequency = frequencyAt((index + skipped - back) % pattern.loopLength);
         if (frequency === null) continue;
         track.lastFrequency = frequency;
-        audio.pitch(frequency, now);
+        audio?.pitch(frequency, now);
         break;
       }
       start += skipped * duration;
@@ -149,23 +151,40 @@ export function createSequencerTransport(clock: AudioClock) {
       const gateEnd = start + duration * (pattern.gateLength / 100);
       const at = Math.max(timeAtBeat(start), now);
       const off = timeAtBeat(gateEnd);
-      if (frequency !== null) audio.pitch(frequency, at);
-      audio.gate(frequency !== null && at < off, at);
-      if (frequency !== null && at < off) audio.gate(false, off);
+      if (frequency !== null) audio?.pitch(frequency, at);
+      audio?.gate(frequency !== null && at < off, at);
+      if (frequency !== null && at < off) audio?.gate(false, off);
       run.pending.push({ index, start, end, gateEnd, frequency });
       start = end;
       index = (index + 1) % pattern.loopLength;
     }
   }
 
-  function tick() {
+  function planEnvelopeGates(destination: EnvelopeGateIn, ids: Set<OscillatorId>, now: number) {
+    const windows: GateWindow[] = [];
+    for (const id of ids) {
+      const track = tracks.get(id);
+      if (!track?.run || isSuppressed(id, track)) continue;
+      const { played, pending } = track.run;
+      for (const step of played ? [played, ...pending] : pending) {
+        const end = timeAtBeat(step.gateEnd);
+        if (step.frequency !== null && end > now)
+          windows.push({ start: timeAtBeat(step.start), end });
+      }
+    }
+    destination.planGates(windows, now);
+  }
+
+  function tick(now = clock.now()) {
     if (transport.kind !== "playing") return;
-    const now = clock.now();
     for (const track of tracks.values()) {
       commitPlayed(track, now);
       schedule(track, now);
       commitPlayed(track, now);
     }
+    // Submit the entire batch before planning any shared envelope, so track
+    // iteration order cannot turn a simultaneous handoff into a retrigger.
+    for (const [destination, ids] of gateDestinations) planEnvelopeGates(destination, ids, now);
     publish();
   }
 
@@ -180,10 +199,11 @@ export function createSequencerTransport(clock: AudioClock) {
       if (!track.run) continue;
       commitPlayed(track, now);
       track.run = null;
-      track.audio.cancelFrom(now);
-      track.audio.pitch(track.lastFrequency, now);
-      track.audio.gate(false, now);
+      track.audio?.cancelFrom(now);
+      track.audio?.pitch(track.lastFrequency, now);
+      track.audio?.gate(false, now);
     }
+    for (const destination of gateDestinations.keys()) destination.planGates([], now);
     transport = { kind: "stopped", needsAudio: false };
     publish();
   }
@@ -202,7 +222,7 @@ export function createSequencerTransport(clock: AudioClock) {
   }
 
   function applySuppression() {
-    for (const [id, track] of tracks) track.audio.suppress(isSuppressed(id, track));
+    for (const [id, track] of tracks) track.audio?.suppress(isSuppressed(id, track));
     tick();
     publish();
   }
@@ -215,8 +235,8 @@ export function createSequencerTransport(clock: AudioClock) {
         listeners.delete(listener);
       };
     },
-    tick,
-    attach(id: OscillatorId, audio: TrackAudio) {
+    tick: () => tick(),
+    attach(id: OscillatorId, audio: TrackAudio | null = null) {
       const now = clock.now();
       const nextBeat = Math.max(0, Math.floor(beatAtTime(now)) + 1);
       tracks.set(id, {
@@ -231,10 +251,42 @@ export function createSequencerTransport(clock: AudioClock) {
       const track = tracks.get(id);
       if (!track) return;
       tracks.delete(id);
-      track.audio.suppress(false);
+      track.audio?.suppress(false);
       if (solo === id) solo = null;
       if (tracks.size === 0) stop();
       else applySuppression();
+    },
+    setTrackAudio(id: OscillatorId, audio: TrackAudio | null) {
+      const track = tracks.get(id);
+      if (!track) return;
+      track.audio?.suppress(false);
+      track.audio = audio;
+      if (!audio) return;
+      const now = clock.now();
+      commitPlayed(track, now);
+      audio.suppress(isSuppressed(id, track));
+      audio.pitch(track.lastFrequency, now);
+      const off = track.run?.played ? timeAtBeat(track.run.played.gateEnd) : now;
+      const open = track.run?.played?.frequency != null && off > now;
+      audio.gate(open, now);
+      if (open) audio.gate(false, off);
+      for (const step of track.run?.pending ?? []) {
+        const at = timeAtBeat(step.start);
+        if (step.frequency !== null) audio.pitch(step.frequency, at);
+        audio.gate(step.frequency !== null, at);
+        if (step.frequency !== null) audio.gate(false, timeAtBeat(step.gateEnd));
+      }
+    },
+    connectEnvelopeGate(id: OscillatorId, destination: EnvelopeGateIn) {
+      const ids = gateDestinations.get(destination) ?? new Set<OscillatorId>();
+      ids.add(id);
+      gateDestinations.set(destination, ids);
+      planEnvelopeGates(destination, ids, clock.now());
+      return () => {
+        ids.delete(id);
+        if (!ids.size) gateDestinations.delete(destination);
+        planEnvelopeGates(destination, ids, clock.now());
+      };
     },
     setBpm(next: Bpm) {
       if (next === bpm) return;
@@ -246,14 +298,14 @@ export function createSequencerTransport(clock: AudioClock) {
       for (const { run, audio, lastFrequency } of tracks.values()) {
         if (!run) continue;
         run.pending = [];
-        audio.cancelFrom(now);
-        audio.pitch(lastFrequency, now);
+        audio?.cancelFrom(now);
+        audio?.pitch(lastFrequency, now);
         const off = run.played ? timeAtBeat(run.played.gateEnd) : now;
         const open = run.played !== null && run.played.frequency !== null && off > now;
-        audio.gate(open, now);
-        if (open) audio.gate(false, off);
+        audio?.gate(open, now);
+        if (open) audio?.gate(false, off);
       }
-      tick();
+      tick(now);
       publish();
     },
     updatePattern(id: OscillatorId, update: (pattern: Pattern) => Pattern) {
@@ -273,7 +325,7 @@ export function createSequencerTransport(clock: AudioClock) {
           before.rate !== track.pattern.rate ||
           before.gateLength !== track.pattern.gateLength)
       ) {
-        track.audio.cancelFrom(timeAtBeat(upcoming.start));
+        track.audio?.cancelFrom(timeAtBeat(upcoming.start));
         track.run.pending = [];
       }
       applySuppression();
@@ -312,7 +364,7 @@ export function createSequencerTransport(clock: AudioClock) {
       for (const [id, track] of tracks) {
         track.pattern = state?.tracks.get(id) ?? parsePattern(undefined);
         track.lastFrequency = null;
-        track.audio.pitch(null, clock.now());
+        track.audio?.pitch(null, clock.now());
       }
       applySuppression();
     },
