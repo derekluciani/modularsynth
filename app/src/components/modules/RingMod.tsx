@@ -94,10 +94,10 @@ export function RingMod() {
       ringMod: graph,
       getState: () => ({ frequency: frequencyRef.current, mix: mixRef.current }),
       setState(state) {
-        const hz = boundedSetting(state.frequency, frequencyRange);
-        const wet = boundedSetting(state.mix, mixScale);
-        if (hz !== undefined) setFrequency(hz);
-        if (wet !== undefined) setMix(wet);
+        setFrequency(
+          boundedSetting(state.frequency, frequencyRange) ?? RING_MOD_DEFAULTS.frequency,
+        );
+        setMix(boundedSetting(state.mix, mixScale) ?? RING_MOD_DEFAULTS.mix);
       },
     };
   }, [graph, setFrequency, setMix]);
@@ -106,7 +106,7 @@ export function RingMod() {
   const frequencyText = `${Number(hz.toPrecision(hz < 10 ? 2 : 4))} Hz`;
   const mixText = `${Math.round(wet * 100)}%`;
   return (
-    <Card>
+    <Card className="[&_[data-slot=slider-range]]:bg-ring-mod">
       <CardHeader className="pb-3">
         <CardTitle className="text-zinc-100">{RING_MOD_NAME}</CardTitle>
       </CardHeader>
@@ -121,7 +121,7 @@ export function RingMod() {
             disabled={locked}
             thumbValueText={frequencyText}
             thumbDescribedBy={locked ? lockDescriptionId : undefined}
-            className="[&_[data-slot=slider-range]]:bg-indigo-400 data-[disabled]:[&_[data-slot=slider-range]]:hidden data-[disabled]:[&_[data-slot=slider-thumb]]:opacity-0"
+            className="data-[disabled]:[&_[data-slot=slider-range]]:hidden data-[disabled]:[&_[data-slot=slider-thumb]]:opacity-0"
           />
           <p id={lockDescriptionId} className="text-xs text-zinc-400">
             {locked ? "Mod In controls the effect" : "Internal sine"}
@@ -132,11 +132,7 @@ export function RingMod() {
             <span className="leading-none select-none">Mix</span>
             <span>{mixText}</span>
           </div>
-          <Slider
-            {...mixSlider}
-            thumbValueText={mixText}
-            className="[&_[data-slot=slider-range]]:bg-indigo-400"
-          />
+          <Slider {...mixSlider} thumbValueText={mixText} />
         </div>
       </CardContent>
     </Card>

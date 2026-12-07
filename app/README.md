@@ -27,7 +27,7 @@ node scripts/enum-modulation.browser.mjs /path/to/playwright/index.mjs http://lo
 
 ## Ring Mod
 
-In **Connect modules**, patch a signal to **Ring Mod Audio In** and route **Ring Mod → Audio Out** onward. **Mix** blends the dry signal with the product of the input and a bipolar sine. The sine uses **Frequency** until a cable is connected to **Ring Mod Mod In**. Mod In sums its cables and takes over even if the patched signal is silent. Remove the last Mod In cable to unlock Frequency and return to the saved setting.
+In **Connect modules**, patch a signal to **Ring Mod Audio In** and route **Ring Mod → Audio Out** onward. **Mix** blends the dry signal with the product of the input and a bipolar sine. **Frequency** starts at 0.1 Hz and **Mix** starts at 0% wet. Patches that omit either setting use its default. The sine uses **Frequency** until a cable is connected to **Ring Mod Mod In**. Mod In sums its cables and takes over even if the patched signal is silent. Remove the last Mod In cable to unlock Frequency and return to the saved setting.
 
 With the dev server running and Playwright's Chromium installed, run from `app/`:
 

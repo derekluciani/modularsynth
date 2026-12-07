@@ -1,7 +1,7 @@
 export const RING_MOD_ID = "ring-mod";
 export const RING_MOD_NAME = "Ring Mod";
 export const RING_MOD_INPUTS = { input: "Audio In", mod: "Mod In" };
-export const RING_MOD_DEFAULTS = { frequency: 100, mix: 1 };
+export const RING_MOD_DEFAULTS = { frequency: 0.1, mix: 0 };
 
 const SMOOTHING_SECONDS = 0.003;
 const FADE_SECONDS = 10 * SMOOTHING_SECONDS;

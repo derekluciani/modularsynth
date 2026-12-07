@@ -1,5 +1,5 @@
 import { createPatchConnections } from "./patching";
-import { createRingMod, RING_MOD_DEFAULTS, RING_MOD_ID } from "./ringMod";
+import { createRingMod, RING_MOD_ID } from "./ringMod";
 import type { AudioModuleRegistryItem } from "./types";
 
 const SAMPLE_RATE = 48000;
@@ -19,7 +19,8 @@ async function renderGraph(
   suspendDuringFadeAt?: number,
 ) {
   const context = new OfflineAudioContext(1, SAMPLE_RATE * 4, SAMPLE_RATE);
-  const ring = createRingMod({ context, ...RING_MOD_DEFAULTS });
+  // Keep the spectral fixture independent of the rack defaults.
+  const ring = createRingMod({ context, frequency: 100, mix: 1 });
   ring.output.connect(context.destination);
   const destModule: AudioModuleRegistryItem = {
     id: RING_MOD_ID,

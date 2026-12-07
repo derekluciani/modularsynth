@@ -24,6 +24,7 @@
   --color-dist: var(--dist);
   --color-delay: var(--delay);
   --color-rand: var(--rand);
+  --color-ring-mod: var(--ring-mod);
   --color-lfo: var(--lfo);
   --color-amp: var(--amp);
   --color-speaker: var(--speaker);
@@ -45,6 +46,7 @@
 :root {
   /* No @directive is used here, so only CSS variables will exist */
   /* This is the core/default theme */
+  --ring-mod: var(--color-pink-400);
   /* colors */
   --primary: oklch(14.1% 0.005 285.823);
   /* zinc-950 */
@@ -200,6 +202,7 @@
   /* rose-500 */
   --rand: oklch(64.5% 0.246 16.439);
   /* rose-500 */
+  --ring-mod: var(--color-rose-500);
   --lfo: oklch(64.5% 0.246 16.439);
   /* rose-500 */
   --amp: oklch(64.5% 0.246 16.439);

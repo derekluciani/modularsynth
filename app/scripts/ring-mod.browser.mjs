@@ -62,7 +62,9 @@ try {
   const position = async (control) => Number(await control.getAttribute("aria-valuenow"));
   const ringCard = page.locator('[data-slot="card"]').filter({ has: frequency });
   const status = ringCard.getByText("Mod In controls the effect", { exact: true });
-  const frequencySlider = ringCard.locator('[data-slot="slider"]', { has: frequency });
+  const sliderRoot = (control) => page.locator('[data-slot="slider"]', { has: control });
+  const frequencySlider = sliderRoot(frequency);
+  const fill = (root) => root.locator('[data-slot="slider-range"]');
   const openDrawer = button("Connect modules");
   const closeDrawer = button("Close Connect modules");
   const option = (name) => page.getByRole("option", { name, exact: true });
@@ -155,12 +157,10 @@ try {
   const index = titles.indexOf("Ring Mod");
   assert.deepEqual(titles.slice(index - 1, index + 2), ["Random", "Ring Mod", "LFO 1"]);
   assert.equal(titles.filter((title) => title === "Ring Mod").length, 1);
-  assert.equal(await text(frequency), "100 Hz");
-  assert.equal(await text(mix), "100%");
-  const defaultPosition = await position(frequency);
-  assert(Math.abs(defaultPosition - 0.6975) < 0.001, "Frequency should be logarithmic");
-  await frequency.press("Home");
   assert.equal(await text(frequency), "0.1 Hz");
+  assert.equal(await text(mix), "0%");
+  assert.equal(await position(frequency), 0);
+  assert.equal(await position(mix), 0);
   await frequency.press("End");
   assert.equal(await text(frequency), "2000 Hz");
   const track = frequencySlider.locator('[data-slot="slider-track"]');
@@ -171,6 +171,35 @@ try {
   const savedHz = await text(frequency);
   const savedPosition = await position(frequency);
   assert(savedPosition > 0.56 && savedPosition < 0.6);
+
+  // Use nonzero values so both fills are visible rather than just styled.
+  await mix.press("End");
+  const theme = page.locator("footer").getByRole("combobox");
+  const expectFillColor = async (expected) => {
+    for (const root of [frequencySlider, sliderRoot(mix)]) {
+      const { color, width } = await fill(root).evaluate((range) => ({
+        color: getComputedStyle(range).backgroundColor,
+        width: range.getBoundingClientRect().width,
+      }));
+      assert(width > 0, "Expected a visible Ring Mod fill");
+      assert.equal(color, expected);
+    }
+  };
+  await expectFillColor("oklch(0.645 0.246 16.439)"); // Stranger Things rose-500
+  await theme.click();
+  await option("Minimal").click();
+  await expectFillColor("oklch(0.718 0.202 349.761)"); // Minimal pink-400
+  assert.equal(
+    await fill(sliderRoot(slider("Oscillator 1 Pitch"))).evaluate(
+      (range) => getComputedStyle(range).backgroundColor,
+    ),
+    "oklch(0.696 0.17 162.48)",
+    "Minimal must keep the Oscillator's own color",
+  );
+  await theme.click();
+  await option("Stranger Things").click();
+  await expectFillColor("oklch(0.645 0.246 16.439)");
+  console.log("PASS Ring Mod starts at 0.1 Hz/0% and has rose and pink fills in its two themes");
 
   await openDrawer.click();
   await page.getByText(/^No active patches\./).waitFor();
@@ -205,7 +234,7 @@ try {
   assert.equal(await text(frequency), savedHz);
   assert.equal(await frequency.getAttribute("aria-describedby"), await status.getAttribute("id"));
   assert.equal(await frequencySlider.evaluate((el) => getComputedStyle(el).opacity), "0.5");
-  assert(!(await frequencySlider.locator('[data-slot="slider-range"]').isVisible()));
+  assert(!(await fill(frequencySlider).isVisible()));
   assert.equal(await frequency.evaluate((el) => getComputedStyle(el).opacity), "0");
   await mix.focus();
   await page.keyboard.press("Shift+Tab");
@@ -271,7 +300,9 @@ try {
   await status.waitFor();
   assert.equal(await text(frequency), persistedHz);
   assert.equal(await text(mix), "51%");
-  assert.deepEqual((await exportPatch()).connections, exported.connections);
+  const loaded = await exportPatch();
+  assert.deepEqual(loaded.modules["ring-mod"], settings);
+  assert.deepEqual(loaded.connections, exported.connections);
 
   await importPatch({
     ...exported,
@@ -291,7 +322,9 @@ try {
   await status.waitFor();
   assert.equal(await text(frequency), persistedHz);
   assert.equal(await text(mix), "51%");
-  assert.deepEqual((await exportPatch()).connections, exported.connections);
+  const imported = await exportPatch();
+  assert.deepEqual(imported.modules["ring-mod"], settings);
+  assert.deepEqual(imported.connections, exported.connections);
   console.log(
     "PASS Ring Mod rack, patch ports, lock appearance and accessibility, MIDI Learn and pickup, Save/Load, Export/Import",
   );
@@ -311,12 +344,18 @@ try {
     const patch = JSON.parse(
       await readFile(new URL(`../src/data/presets/${name}.json`, import.meta.url), "utf8"),
     );
-    if (name === "Drone") await importPatch(patch); // Older file, not offered as a factory preset.
-    else await load(name);
+    if (name === "Drone") {
+      // Older file, not offered as a factory preset. Edit the controls first to test a reset.
+      await frequency.press("End");
+      await mix.press("End");
+      await importPatch(patch);
+    } else await load(name);
     await openDrawer.click();
     await waitForCableCount(patch.connections.length);
     await closeDrawer.click();
     assert(await frequency.isEnabled(), `${name} left a Ring Mod cable active`);
+    assert.equal(await text(frequency), "0.1 Hz", `${name} did not reset Frequency`);
+    assert.equal(await text(mix), "0%", `${name} did not reset Mix`);
     assert.deepEqual(
       (await exportPatch()).connections,
       patch.connections,
@@ -325,8 +364,29 @@ try {
   }
   await page.waitForFunction(() => window.ringTest.signalPeak() > 0.01);
   console.log(
-    "PASS initial patch remains unconnected, factory preset routing unchanged, and legacy Drone import produces audio",
+    "PASS legacy loads reset Ring Mod, preset routing is unchanged, and legacy Drone import produces audio",
   );
+
+  for (const [saved, expected] of [
+    [{}, { frequency: 0.1, mix: 0 }],
+    [{ frequency: 100 }, { frequency: 100, mix: 0 }],
+    [{ mix: 0.37 }, { frequency: 0.1, mix: 0.37 }],
+  ]) {
+    await frequency.press("End");
+    await mix.press("End");
+    await importPatch({
+      ...exported,
+      modules: { ...exported.modules, "ring-mod": saved },
+      connections: [],
+    });
+    await frequency.and(page.locator(`[aria-valuetext="${expected.frequency} Hz"]`)).waitFor();
+    await mix.and(page.locator(`[aria-valuetext="${Math.round(expected.mix * 100)}%"]`)).waitFor();
+    assert.deepEqual((await exportPatch()).modules["ring-mod"], expected);
+    if (saved.frequency === 100) {
+      assert(Math.abs((await position(frequency)) - 0.6975) < 0.001, "Frequency is logarithmic");
+    }
+  }
+  console.log("PASS partial Ring Mod settings use defaults only for missing values");
 
   const { cases, maxJump } = await page.evaluate(async () => {
     const { runRingModRegression } = await import("/src/audio/ringMod.browser.ts");
