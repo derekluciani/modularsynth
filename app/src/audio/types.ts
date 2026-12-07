@@ -1,4 +1,5 @@
 import type { EnumDestination } from "./enumModulation";
+import type { createRingMod } from "./ringMod";
 import type { OscillatorId } from "./sequencerPattern";
 import type { createSequencerTransport } from "./sequencerTransport";
 
@@ -17,6 +18,7 @@ export type ModuleType =
   | "Filter"
   | "LFO"
   | "Random"
+  | "RingMod"
   | "Delay"
   | "Amp"
   | "AudioOut"
@@ -31,6 +33,7 @@ export interface AudioModuleRegistryItem {
   getState: () => Record<string, unknown>;
   setState: (state: Record<string, unknown>) => void;
   enumDestination?: EnumDestination;
+  ringMod?: Pick<ReturnType<typeof createRingMod>, "connectModulator">;
   sequencePorts?:
     | {
         kind: "source";

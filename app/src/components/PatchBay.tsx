@@ -8,6 +8,7 @@ import {
   SEQUENCE_OUTPUTS,
 } from "../audio/patching";
 import { SEQUENCER_ID } from "../audio/sequencerPattern";
+import { RING_MOD_ID, RING_MOD_INPUTS, RING_MOD_NAME } from "../audio/ringMod";
 import { DrawerClose, DrawerContent, DrawerTitle } from "./ui/drawer";
 import { PanelCloseButton } from "./ui/panel-close-button";
 import {
@@ -39,10 +40,16 @@ const enumCableMessages = {
   occupied: "Remove the existing cable from this destination first.",
   loop: "LFO Shape modulation cannot form a loop.",
 } satisfies Record<NonNullable<ReturnType<typeof enumCableError>>, string>;
-const sourceLabel = (id: string, port: string) =>
-  id === SEQUENCER_ID
-    ? `Sequencer → ${sequenceOutputs.find(([name]) => name === port)?.[1] ?? port}`
-    : id;
+const sourceLabel = (id: string, port: string) => {
+  if (id === SEQUENCER_ID)
+    return `Sequencer → ${sequenceOutputs.find(([name]) => name === port)?.[1] ?? port}`;
+  if (id === RING_MOD_ID) return `${RING_MOD_NAME} → Audio Out`;
+  return id;
+};
+const destinationName = (id: string) => (id === RING_MOD_ID ? RING_MOD_NAME : id);
+const ringModInputs = new Map(Object.entries(RING_MOD_INPUTS));
+const ringModInputLabel = (id: string, port: string) =>
+  id === RING_MOD_ID ? (ringModInputs.get(port) ?? port) : port;
 
 export function PatchBay({
   open,
@@ -107,7 +114,10 @@ export function PatchBay({
         id: modId,
         input: inputName,
         // If module has only one audio input, use just the module ID as label.
-        label: audioInputs.length === 1 ? modId : `${modId} ${inputName}`,
+        label:
+          audioInputs.length === 1
+            ? destinationName(modId)
+            : `${destinationName(modId)} ${ringModInputLabel(modId, inputName)}`,
       }));
     })
     .filter(({ id, input }) => canSelectDestination(selectedSourceId, id, input));
@@ -353,18 +363,20 @@ export function PatchBay({
                       {sourceLabel(conn.sourceModuleId, conn.sourceNodeName)}
                     </span>
                     <span className="text-zinc-500">→</span>
-                    <span className="text-zinc-300 font-mono">{conn.destModuleId}</span>
+                    <span className="text-zinc-300 font-mono">
+                      {destinationName(conn.destModuleId)}
+                    </span>
                     <span className="text-zinc-400 text-xs">
                       (
                       {sequenceInputs.find(([name]) => name === conn.destInputName)?.[1] ??
-                        conn.destInputName}
+                        ringModInputLabel(conn.destModuleId, conn.destInputName)}
                       )
                     </span>
                   </div>
                   <Button
                     variant="ghost"
                     size="icon"
-                    aria-label={`Remove cable from ${sourceLabel(conn.sourceModuleId, conn.sourceNodeName)} to ${conn.destModuleId} ${conn.destInputName}`}
+                    aria-label={`Remove cable from ${sourceLabel(conn.sourceModuleId, conn.sourceNodeName)} to ${destinationName(conn.destModuleId)} ${ringModInputLabel(conn.destModuleId, conn.destInputName)}`}
                     onClick={() => disconnect(conn.id)}
                     className="h-6 w-6 text-zinc-500 hover:text-red-400 hover:bg-zinc-700/50 focus-visible:ring-zinc-500"
                   >

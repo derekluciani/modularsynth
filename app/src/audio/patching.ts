@@ -181,7 +181,9 @@ export function createPatchConnections() {
       const param = destModule.params[destInputName];
       const input = param ? undefined : destModule.inputs[destInputName];
       let detach: () => void;
-      if (param) {
+      if (destModule.ringMod && destInputName === "mod") {
+        detach = destModule.ringMod.connectModulator(source);
+      } else if (param) {
         if (sourceModule.type === "LFO" && isAmplitudeParam(destModule, destInputName)) {
           detach = connectSmoothedAmplitude(source, param);
         } else {

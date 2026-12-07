@@ -18,6 +18,7 @@ import {
   RANDOM_OUTPUT,
   RANDOM_RATE,
 } from "../audio/patchLoad";
+import { RING_MOD_ID } from "../audio/ringMod";
 import { createSequencerAudio } from "../audio/sequencerAudio";
 import { SEQUENCER_ID } from "../audio/sequencerPattern";
 import { AudioContextReact } from "./AudioContext";
@@ -257,6 +258,9 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
   const applyReadyPatch = useCallback(() => {
     if (patchLoad.kind !== "waiting" || latestLoad.current !== patchLoad || !sequencer) return;
     const { patch } = patchLoad;
+    // Ring Mod also needs state applied when a legacy patch omits it.
+    const ringMod = getModule(modules, RING_MOD_ID);
+    if (!ringMod) return;
     const prepared = preparePatchLoad(patch, modules);
     if (prepared.kind === "waiting") return;
     if (prepared.needsRandomAudio) {
@@ -277,6 +281,7 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
     for (const [id, state] of Object.entries(patch.modules)) {
       if (id !== SEQUENCER_ID) getModule(modules, id)?.setState(state);
     }
+    if (!Object.hasOwn(patch.modules, RING_MOD_ID)) ringMod.setState({});
 
     // Let parameter effects run before connecting the patch's cables. Only another
     // accepted patch or a graph reset can cancel this restore, not a pending request.

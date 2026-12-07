@@ -1,6 +1,7 @@
 import { DEFAULT_PATCH } from "./defaultPatch";
 import { allowsCable, cableEndpoints, enumCableError, getEnumPort } from "./patching";
 import { SEQUENCER_ID } from "./sequencerPattern";
+import { RING_MOD_ID } from "./ringMod";
 import type { AudioModuleRegistryItem, Patch, SerializedConnection } from "./types";
 
 export const RANDOM_ID = "random";
@@ -15,9 +16,12 @@ export function getModule(modules: Modules, id: string) {
 }
 
 function isKnownModule(modules: Modules, id: string) {
-  // The default patch lists the fixed rack, except for the legacy-optional Sequencer.
+  // The legacy default patch omits Sequencer and Ring Mod, but both are fixed rack modules.
   return (
-    id === SEQUENCER_ID || Object.hasOwn(DEFAULT_PATCH.modules, id) || !!getModule(modules, id)
+    id === SEQUENCER_ID ||
+    id === RING_MOD_ID ||
+    Object.hasOwn(DEFAULT_PATCH.modules, id) ||
+    !!getModule(modules, id)
   );
 }
 
