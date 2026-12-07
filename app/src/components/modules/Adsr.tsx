@@ -16,7 +16,7 @@ import { Slider } from "../ui/slider";
 import { HoldGate, type HoldGateHandle } from "./HoldGate";
 
 function useAdsrParameter(parameterId: keyof typeof ADSR_CONTROLS) {
-  const { min, max, label, initial } = ADSR_CONTROLS[parameterId];
+  const { min, max, label } = ADSR_CONTROLS[parameterId];
   const scale =
     parameterId === "sustain"
       ? linearSlider({ min, max, step: 0.01 })
@@ -25,7 +25,7 @@ function useAdsrParameter(parameterId: keyof typeof ADSR_CONTROLS) {
     label,
     ...useContinuousParameter(
       { moduleId: ADSR_ID, moduleName: ADSR_NAME, parameterId, label, scale },
-      initial,
+      min,
     ),
   };
 }

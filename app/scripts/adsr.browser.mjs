@@ -8,7 +8,7 @@ const engines = await import(playwright ?? "playwright");
 const browser = await engines[engine].launch();
 const viewport = { width: 1440, height: 900 };
 const hintText =
-  "To audition the envelope, connect ADSR’s Envelope Out to Amp’s Envelope In, then hold this button.";
+  "To audition the envelope, connect Envelope → Envelope Out to Amp Envelope In, then hold this button.";
 const hold = (page) => page.getByRole("button", { name: "Hold Gate", exact: true });
 const hint = (page) => page.getByRole("tooltip").filter({ hasText: hintText });
 const slider = (page, name) => page.getByRole("slider", { name, exact: true });
@@ -42,7 +42,7 @@ async function checkHover({ blockedStorage }) {
     await settle(page);
     assert(!(await hint(page).isVisible()), "Hover must not reopen a tooltip already shown");
     await page.mouse.move(0, 0);
-    await slider(page, "ADSR Release").focus();
+    await slider(page, "Envelope Release").focus();
     await page.keyboard.press("Tab");
     await settle(page);
     assert(!(await hint(page).isVisible()), "Hover and keyboard focus must share one allowance");
@@ -70,7 +70,7 @@ async function checkDrawerOcclusion() {
     await drawer.evaluate(async (el) => {
       await Promise.all(el.getAnimations().map((animation) => animation.finished));
     });
-    await slider(page, "ADSR Release").focus();
+    await slider(page, "Envelope Release").focus();
     await page.keyboard.press("Tab");
     assert(
       await gate.evaluate((el) => el === document.activeElement && el.matches(":focus-visible")),
@@ -261,30 +261,39 @@ async function checkAdsr() {
   const isHeld = async (expected) =>
     assert.equal(await gate.getAttribute("data-held"), String(expected));
   const doorX = () => gatePanel.evaluate((path) => path.getPointAtLength(0).x);
-  const attack = slider(page, "ADSR Attack");
-  const decay = slider(page, "ADSR Decay");
-  const sustain = slider(page, "ADSR Sustain");
-  const release = slider(page, "ADSR Release");
+  const attack = slider(page, "Envelope Attack");
+  const decay = slider(page, "Envelope Decay");
+  const sustain = slider(page, "Envelope Sustain");
+  const release = slider(page, "Envelope Release");
+  const controls = [attack, decay, sustain, release];
+  const readouts = () => Promise.all(controls.map(value));
+  const waitForReadouts = (expected) =>
+    Promise.all(
+      controls.map((control, index) =>
+        control.and(page.locator(`[aria-valuetext="${expected[index]}"]`)).waitFor(),
+      ),
+    );
+  const baselineReadouts = ["1 ms", "1 ms", "0%", "1 ms"];
+  const baselineSettings = { attack: 0.001, decay: 0.001, sustain: 0, release: 0.001 };
+  const showcaseReadouts = ["10 ms", "100 ms", "70%", "200 ms"];
+  const showcaseSettings = { attack: 0.01, decay: 0.1, sustain: 0.7, release: 0.2 };
   await gate.waitFor();
   const titles = await page.locator('[data-slot="card-title"]').allTextContents();
-  assert.equal(titles.filter((title) => title === "ADSR").length, 1);
-  const index = titles.indexOf("ADSR");
-  assert.deepEqual(titles.slice(index - 1, index + 2), ["LFO 3", "ADSR", "Amp"]);
+  assert.equal(titles.filter((title) => title === "Envelope").length, 1);
+  const index = titles.indexOf("Envelope");
+  assert.deepEqual(titles.slice(index - 1, index + 2), ["LFO 3", "Envelope", "Amp"]);
   const card = page.locator('[data-slot="card"]').filter({ has: gate });
   assert.deepEqual(
     await card
       .getByRole("slider")
       .evaluateAll((els) => els.map((el) => el.getAttribute("aria-label"))),
-    ["ADSR Attack", "ADSR Decay", "ADSR Sustain", "ADSR Release"],
+    ["Envelope Attack", "Envelope Decay", "Envelope Sustain", "Envelope Release"],
   );
-  assert.deepEqual(await Promise.all([attack, decay, sustain, release].map(value)), [
-    "10 ms",
-    "100 ms",
-    "70%",
-    "200 ms",
-  ]);
-  for (const text of ["10 ms", "100 ms", "70%", "200 ms"])
-    assert(await card.getByText(text, { exact: true }).isVisible());
+  assert.deepEqual(await readouts(), baselineReadouts);
+  const minimumTimeReadouts = card.getByText("1 ms", { exact: true });
+  assert.equal(await minimumTimeReadouts.count(), 3);
+  for (const time of await minimumTimeReadouts.all()) assert(await time.isVisible());
+  assert(await card.getByText("0%", { exact: true }).isVisible());
   for (const [control, max] of [
     [attack, "5 s"],
     [decay, "5 s"],
@@ -387,6 +396,12 @@ async function checkAdsr() {
     destId: "amp",
     destInput: "envelopeIn",
   };
+  const importPatch = (patch) =>
+    page.locator('input[type="file"]').setInputFiles({
+      name: "adsr.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(patch)),
+    });
   const waitForAmpCable = () => cable("amp", "speaker input").waitFor();
   await load("Basic Patch");
   await openDrawer();
@@ -395,14 +410,20 @@ async function checkAdsr() {
   await closeDrawer();
   await audible();
   const basic = await exportPatch();
+  assert.deepEqual(await readouts(), baselineReadouts);
+  assert.deepEqual(basic.modules.adsr, baselineSettings);
+  // Use the showcase's explicit sustain and release for the audio and MIDI pickup checks.
   await load("Basic Patch + ADSR");
   await openDrawer();
-  await cable("ADSR → Envelope Out", "Amp Envelope In").waitFor();
+  await cable("Envelope → Envelope Out", "Amp Envelope In").waitFor();
   assert.equal(await currentCables.count(), 4);
   await closeDrawer();
   await silence();
   const factory = await exportPatch();
-  assert.deepEqual(factory.modules, basic.modules);
+  assert.deepEqual(await readouts(), showcaseReadouts);
+  for (const text of showcaseReadouts)
+    assert(await card.getByText(text, { exact: true }).isVisible());
+  assert.deepEqual(factory.modules, { ...basic.modules, adsr: showcaseSettings });
   assert.deepEqual(factory.connections, [...basic.connections, envelopeCable]);
   assert.equal(await button("Play").count(), 0);
   await gate.focus();
@@ -420,25 +441,22 @@ async function checkAdsr() {
   await silence();
 
   await openDrawer();
-  await cable("ADSR → Envelope Out", "Amp Envelope In").click();
+  await cable("Envelope → Envelope Out", "Amp Envelope In").click();
   await audible();
-  await choose("Source", "ADSR → Envelope Out");
+  await choose("Source", "Envelope → Envelope Out");
   await page.getByRole("combobox", { name: "Destination", exact: true }).click();
   assert.deepEqual(await page.getByRole("option").allTextContents(), ["Amp Envelope In"]);
   await page.getByRole("option", { name: "Amp Envelope In", exact: true }).click();
   await button("Add Patch").click();
   for (const track of [1, 2]) {
     await choose("Source", `Sequencer → Oscillator ${track} Gate`);
-    await choose("Destination", "ADSR Gate In");
+    await choose("Destination", "Envelope Gate In");
     await button("Add Patch").click();
-    await cable(`Sequencer → Oscillator ${track} Gate`, "ADSR Gate In").waitFor();
+    await cable(`Sequencer → Oscillator ${track} Gate`, "Envelope Gate In").waitFor();
   }
   await closeDrawer();
   await silence();
-  for (const [track, note, octave] of [
-    [1, "A", "4"],
-    [2, "C", "3"],
-  ]) {
+  const setFirstNote = async (track, note, octave) => {
     const group = page.getByRole("group", { name: `Oscillator ${track} steps`, exact: true });
     await group.getByRole("button", { name: "Step 1: Rest", exact: true }).click();
     const edit = page.getByRole("dialog", { name: `Oscillator ${track}, Step 1`, exact: true });
@@ -446,23 +464,26 @@ async function checkAdsr() {
     await edit.getByText(octave, { exact: true }).click();
     await edit.getByRole("button", { name: "Save", exact: true }).click();
     await group.getByRole("button", { name: `Step 1: ${note}${octave}`, exact: true }).waitFor();
-  }
+  };
+  // Oscillator 1 Gate alone must trigger the envelope; no direct oscillator gate is patched.
+  await setFirstNote(1, "A", "4");
   await button("Play").click();
   await audible();
   await isHeld(false); // Sequencer activity must not open the door icon.
   await button("Stop").click();
   await silence();
+  await setFirstNote(2, "C", "3");
 
   await button("MIDI").click();
   await choose("MIDI input", "ADSR Test Controller");
   await button("Learn MIDI assignment").click();
-  await choose("Synth target", "ADSR Sustain");
+  await choose("Synth target", "Envelope Sustain");
   const send = async (cc) => {
     await page.evaluate((value) => window.adsrTest.send(value), cc);
     await settle(page);
   };
   await send(0);
-  await button("Remove assignment for ADSR Sustain").waitFor();
+  await button("Remove assignment for Envelope Sustain").waitFor();
   await button("Close MIDI Learn").click();
   await send(20);
   assert.equal(await value(sustain), "70%", "MIDI must pick up the current value first");
@@ -472,8 +493,8 @@ async function checkAdsr() {
   await attack.press("ArrowRight");
   await decay.press("ArrowLeft");
   await release.press("ArrowRight");
-  const readouts = () => Promise.all([attack, decay, sustain, release].map(value));
   const editedReadouts = await readouts();
+  editedReadouts.forEach((text, index) => assert.notEqual(text, showcaseReadouts[index]));
   await button("Play").click();
   await gate.focus();
   await page.keyboard.down("Space");
@@ -513,21 +534,23 @@ async function checkAdsr() {
     assert.deepEqual(result.connections, exported.connections);
   };
   await load("Basic Patch");
+  await waitForReadouts(baselineReadouts);
   await audible();
-  assert.deepEqual(await readouts(), ["10 ms", "100 ms", "70%", "200 ms"]);
   await load("ADSR test round trip");
   await checkRoundTrip();
   await load("Basic Patch");
+  await waitForReadouts(baselineReadouts);
   await audible();
-  await page.locator('input[type="file"]').setInputFiles({
-    name: "adsr.json",
-    mimeType: "application/json",
-    buffer: Buffer.from(JSON.stringify(exported)),
-  });
+  await importPatch(exported);
   await checkRoundTrip();
+
+  const partialSettings = { attack: 0.06, sustain: 0 };
+  await importPatch({ ...basic, modules: { ...basic.modules, adsr: partialSettings } });
+  await waitForReadouts(["60 ms", "1 ms", "0%", "1 ms"]);
+  assert.deepEqual((await exportPatch()).modules.adsr, { ...baselineSettings, ...partialSettings });
   assert.deepEqual(errors, []);
   console.log(
-    "PASS both factory presets, Hold Gate audio and gain, per-track drawer patching, MIDI pickup, Save/Load and Export/Import",
+    "PASS baseline, showcase and partial patch settings, Hold Gate audio and gain, per-track drawer patching, MIDI pickup, Save/Load and Export/Import",
   );
 
   await checkHover({ blockedStorage: false });

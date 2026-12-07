@@ -1,25 +1,25 @@
 export const ADSR_ID = "adsr";
-export const ADSR_NAME = "ADSR";
+export const ADSR_NAME = "Envelope";
 export const ADSR_GATE_IN = "gateIn";
 export const ADSR_ENVELOPE_OUT = "envelopeOut";
 export const AMP_ENVELOPE_IN = "envelopeIn";
 
 // Times are in seconds; levels are normalized.
 export const ADSR_CONTROLS = {
-  attack: { label: "Attack", min: 0.001, max: 5, initial: 0.01 },
-  decay: { label: "Decay", min: 0.001, max: 5, initial: 0.1 },
-  sustain: { label: "Sustain", min: 0, max: 1, initial: 0.7 },
-  release: { label: "Release", min: 0.001, max: 10, initial: 0.2 },
+  attack: { label: "Attack", min: 0.001, max: 5 },
+  decay: { label: "Decay", min: 0.001, max: 5 },
+  sustain: { label: "Sustain", min: 0, max: 1 },
+  release: { label: "Release", min: 0.001, max: 10 },
 };
 
 type Settings = Record<keyof typeof ADSR_CONTROLS, number>;
 export function parseAdsrSettings(input: Record<string, unknown>): Settings {
   function read(key: keyof Settings) {
-    const { min, max, initial } = ADSR_CONTROLS[key];
+    const { min, max } = ADSR_CONTROLS[key];
     const value = input[key];
     return typeof value === "number" && Number.isFinite(value)
       ? Math.max(min, Math.min(max, value))
-      : initial;
+      : min;
   }
   return {
     attack: read("attack"),

@@ -248,7 +248,7 @@ export function HoldGate({
         role="tooltip"
         className="absolute bottom-full left-0 z-20 w-full rounded-md border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 shadow-xl"
       >
-        To audition the envelope, connect ADSR’s Envelope Out to Amp’s Envelope In, then hold this
+        To audition the envelope, connect Envelope → Envelope Out to Amp Envelope In, then hold this
         button.
       </div>
       <Button
