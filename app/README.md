@@ -30,7 +30,7 @@ With the dev server running and Playwright's Chromium installed, run from `app/`
 node scripts/adsr.browser.mjs /path/to/playwright/index.mjs http://127.0.0.1:5173/
 ```
 
-With Playwright WebKit installed, append `webkit` to that command to run the door geometry and reduced-motion checks in WebKit.
+With Playwright WebKit installed, append `webkit` to run the responsive layout, tooltip geometry, and door motion checks (including reduced motion) in WebKit.
 
 ## Shape and Type modulation
 

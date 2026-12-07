@@ -241,12 +241,13 @@ export function HoldGate({
         dismissIfUninterested();
       }}
     >
+      {/* Size the hint against the CardHeader container, not the icon-sized action. */}
       <div
         ref={hintRef}
         id={hintId}
         hidden={!hintOpen}
         role="tooltip"
-        className="absolute bottom-full left-0 z-20 w-full rounded-md border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 shadow-xl"
+        className="absolute right-0 bottom-full z-20 w-[100cqi] rounded-md border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 shadow-xl"
       >
         To audition the envelope, connect Envelope → Envelope Out to Amp Envelope In, then hold this
         button.
@@ -254,7 +255,7 @@ export function HoldGate({
       <Button
         type="button"
         variant="outline"
-        size="icon"
+        size="icon-lg"
         aria-label="Hold Gate"
         aria-describedby={hintAvailable ? hintId : undefined}
         data-held={held}

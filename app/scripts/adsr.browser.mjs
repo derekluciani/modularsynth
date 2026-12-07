@@ -1,4 +1,4 @@
-// Run against Vite with Playwright Chromium, or pass `webkit` to check door geometry.
+// Run against Vite with Playwright Chromium, or pass `webkit` for layout and motion checks.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
@@ -17,6 +17,114 @@ const settle = (page) =>
   page.evaluate(
     () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
   );
+
+const slot = (page, name) => page.locator(`[data-slot="${name}"]`);
+const envelopeTitle = (page) => slot(page, "card-title").filter({ hasText: /^Envelope$/ });
+const right = (box) => box.x + box.width;
+const midY = (box) => box.y + box.height / 2;
+const near = (actual, expected, message) =>
+  assert(Math.abs(actual - expected) <= 1, `${message}: ${actual} vs ${expected}`);
+
+async function tabToGate(page) {
+  await slider(page, "Envelope Attack").focus();
+  await page.keyboard.press("Shift+Tab");
+  assert(
+    await hold(page).evaluate(
+      (el) => el === document.activeElement && el.matches(":focus-visible"),
+    ),
+    "Hold Gate should precede Attack in the tab order",
+  );
+}
+
+async function checkHintGeometry(page) {
+  const tooltip = hint(page);
+  await tooltip.waitFor();
+  await settle(page);
+  const [tip, gate, title] = await Promise.all(
+    [tooltip, hold(page), envelopeTitle(page)].map((el) => el.boundingBox()),
+  );
+  assert(tip && gate && title);
+  near(tip.x, title.x, "Hint starts at the header content edge");
+  near(right(tip), right(gate), "Hint ends at the gate's right edge");
+  near(tip.y + tip.height, gate.y, "Hint touches the gate so pointer hover can transfer");
+  assert(
+    await tooltip.evaluate((el) => {
+      const { top, right, bottom, left } = el.getBoundingClientRect();
+      return (
+        left >= 0 &&
+        top >= 0 &&
+        right <= document.documentElement.clientWidth &&
+        bottom <= window.innerHeight &&
+        el.scrollWidth === el.clientWidth &&
+        el.scrollHeight === el.clientHeight
+      );
+    }),
+    "The entire hint must fit and be readable",
+  );
+}
+
+async function checkLayout() {
+  for (const width of [1440, 550, 320]) {
+    const page = await browser.newPage({ viewport: { ...viewport, width } });
+    try {
+      await page.goto(url);
+      assert(await page.locator("main > header").getByText("v2.9", { exact: true }).isVisible());
+      const gate = hold(page);
+      const title = envelopeTitle(page);
+      const header = slot(page, "card-header").filter({ has: title });
+      const action = header.locator('[data-slot="card-action"]').getByRole("button");
+      assert.equal(await action.and(gate).count(), 1);
+      const speaker = slot(page, "card-header")
+        .filter({ has: page.getByText("Speaker", { exact: true }) })
+        .getByRole("button");
+      const [gateBox, titleBox, speakerBox] = await Promise.all(
+        [gate, title, speaker].map((el) => el.boundingBox()),
+      );
+      const headerRight = await header.evaluate(
+        (el) => el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight),
+      );
+      assert(gateBox && titleBox && speakerBox);
+      assert(gateBox.x > right(titleBox), "Hold Gate is to the right of the title");
+      near(midY(gateBox), midY(titleBox), "Hold Gate and title are centered in one row");
+      near(right(gateBox), headerRight, "Hold Gate sits at the right edge of the header");
+      near(gateBox.width, speakerBox.width, "Hold Gate matches the Speaker icon button width");
+      near(gateBox.height, speakerBox.height, "Hold Gate matches the Speaker icon button height");
+
+      const footer = page.locator("main > footer");
+      const theme = footer.getByRole("combobox");
+      const credit = footer.getByRole("link", { name: "Created by Derek Luciani", exact: true });
+      const [themeBox, creditBox] = await Promise.all(
+        [theme, credit].map((el) => el.boundingBox()),
+      );
+      const contentEdges = await page.locator("main").evaluate((el) => {
+        const { left, right } = el.getBoundingClientRect();
+        const { paddingLeft, paddingRight } = getComputedStyle(el);
+        return { left: left + parseFloat(paddingLeft), right: right - parseFloat(paddingRight) };
+      });
+      assert(themeBox && creditBox);
+      near(themeBox.x, contentEdges.left, "Theme selector aligns with the main's left edge");
+      near(right(creditBox), contentEdges.right, "Credit aligns with the main's right edge");
+      near(midY(themeBox), midY(creditBox), "Theme selector and credit share one row");
+      assert(right(themeBox) < creditBox.x, "Footer controls must not overlap");
+      assert(await footer.evaluate((el) => el.scrollWidth === el.clientWidth));
+      assert(
+        await page.evaluate(() => {
+          const root = document.documentElement;
+          return root.scrollWidth === root.clientWidth;
+        }),
+        "The page must not overflow horizontally",
+      );
+
+      await gate.hover();
+      await checkHintGeometry(page);
+    } finally {
+      await page.close();
+    }
+  }
+  console.log(
+    `PASS ${engine} v2.9, Envelope header and hint, and footer at 1440px, 550px and 320px`,
+  );
+}
 
 async function checkHover({ blockedStorage }) {
   const page = await browser.newPage({ viewport });
@@ -42,8 +150,7 @@ async function checkHover({ blockedStorage }) {
     await settle(page);
     assert(!(await hint(page).isVisible()), "Hover must not reopen a tooltip already shown");
     await page.mouse.move(0, 0);
-    await slider(page, "Envelope Release").focus();
-    await page.keyboard.press("Tab");
+    await tabToGate(page);
     await settle(page);
     assert(!(await hint(page).isVisible()), "Hover and keyboard focus must share one allowance");
     await page.reload();
@@ -70,14 +177,10 @@ async function checkDrawerOcclusion() {
     await drawer.evaluate(async (el) => {
       await Promise.all(el.getAnimations().map((animation) => animation.finished));
     });
-    await slider(page, "Envelope Release").focus();
-    await page.keyboard.press("Tab");
-    assert(
-      await gate.evaluate((el) => el === document.activeElement && el.matches(":focus-visible")),
-    );
+    await tabToGate(page);
     assert(
       await gate.evaluate((el) => {
-        const { left, right, top } = el.parentElement.getBoundingClientRect();
+        const { left, right, top } = el.getBoundingClientRect();
         return Boolean(
           document
             .elementFromPoint((left + right) / 2, top - 10)
@@ -305,9 +408,8 @@ async function checkAdsr() {
     await control.press("End");
     assert.equal(await value(control), max);
   }
-  await release.focus();
-  await page.keyboard.press("Tab");
-  await hint(page).waitFor();
+  await tabToGate(page);
+  await checkHintGeometry(page);
   assert(
     await gate.evaluate(
       (el) =>
@@ -574,6 +676,7 @@ async function checkAdsr() {
 }
 
 try {
+  await checkLayout();
   if (engine === "webkit") {
     const page = await browser.newPage({ viewport });
     await page.goto(url);

@@ -136,7 +136,7 @@ function App() {
                 <h1 className="text-zinc-100 text-3xl font-bold tracking-tight">
                   Modular Synthesizer
                 </h1>
-                <span className="text-md font-serif text-zinc-500">v2.8</span>
+                <span className="text-md font-serif text-zinc-500">v2.9</span>
               </div>
               <MidiControls
                 actionsRef={headerActions}
@@ -158,18 +158,16 @@ function App() {
               </MidiControls>
             </header>
             <Synth />
-            <footer className="flex flex-col justify-center items-center gap-4 font-light text-zinc-600 text-xs mt-9 mb-4">
+            <footer className="mt-9 mb-4 flex items-center justify-between gap-2 text-xs font-light text-zinc-600">
               <ThemeSelector currentTheme={currentTheme} onThemeChange={setCurrentTheme} />
-              <div>
-                <a
-                  href="https://github.com/derekluciani/modularsynth"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="hover:underline text-zinc-600 hover:text-zinc-600"
-                >
-                  Created by Derek Luciani
-                </a>
-              </div>
+              <a
+                href="https://github.com/derekluciani/modularsynth"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-w-0 text-right text-zinc-600 hover:text-zinc-600 hover:underline"
+              >
+                Created by Derek Luciani
+              </a>
             </footer>
           </main>
           <PatchBay

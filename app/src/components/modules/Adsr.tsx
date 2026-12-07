@@ -11,7 +11,7 @@ import { useAudioModule } from "../../audio/useAudioModule";
 import { useAudioContext } from "../../context/AudioContext";
 import { linearSlider, logarithmicSlider } from "../../midi/parameter";
 import { useContinuousParameter } from "../../midi/useContinuousParameter";
-import { Card, CardContent, CardHeader, CardTitle } from "../ui/card";
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from "../ui/card";
 import { Slider } from "../ui/slider";
 import { HoldGate, type HoldGateHandle } from "./HoldGate";
 
@@ -104,8 +104,11 @@ export function Adsr() {
   ];
   return (
     <Card className="[&_[data-slot=slider-range]]:bg-amp">
-      <CardHeader className="pb-3">
+      <CardHeader className="flex items-center justify-between">
         <CardTitle className="text-zinc-100">{ADSR_NAME}</CardTitle>
+        <CardAction>
+          <HoldGate ref={holdGate} disabled={!envelope} onGateChange={setManualGate} />
+        </CardAction>
       </CardHeader>
       <CardContent className="space-y-4">
         {sliders.map(({ label, text, slider }) => (
@@ -117,7 +120,6 @@ export function Adsr() {
             <Slider {...slider} thumbValueText={text} />
           </div>
         ))}
-        <HoldGate ref={holdGate} disabled={!envelope} onGateChange={setManualGate} />
       </CardContent>
     </Card>
   );
