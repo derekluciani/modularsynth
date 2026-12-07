@@ -16,6 +16,7 @@ async function renderGraph(
     ring: ReturnType<typeof createRingMod>;
     patch: (source: AudioNode, input: "input" | "mod", type: "Oscillator" | "LFO") => () => void;
   }) => (() => void)[],
+  suspendDuringFadeAt?: number,
 ) {
   const context = new OfflineAudioContext(1, SAMPLE_RATE * 4, SAMPLE_RATE);
   const ring = createRingMod({ context, ...RING_MOD_DEFAULTS });
@@ -51,14 +52,24 @@ async function renderGraph(
       };
     },
   });
-  // These boundaries are whole render quanta at 48 kHz, so each live patch edit runs
-  // between known buffers without relying on real-time timers or mocking AudioParam.
-  const suspensions = changes.map((_, index) => context.suspend((index + 1) * STEP_SECONDS));
+  const edits: { time: number; change: () => void | Promise<void> }[] = changes.map(
+    (change, index) => ({ time: (index + 1) * STEP_SECONDS, change }),
+  );
+  if (suspendDuringFadeAt !== undefined) {
+    edits.push({
+      time: suspendDuringFadeAt,
+      // Outwait the fade in wall time while keeping the audio clock frozen.
+      change: () => new Promise<void>((resolve) => setTimeout(resolve, 75)),
+    });
+    edits.sort((a, b) => a.time - b.time);
+  }
+  // Patch edits and the extra pause occur at known render quantum boundaries.
+  const suspensions = edits.map(({ time, change }) => ({ paused: context.suspend(time), change }));
   const rendering = context.startRendering();
   try {
-    for (const [index, change] of changes.entries()) {
-      await suspensions[index];
-      change();
+    for (const { paused, change } of suspensions) {
+      await paused;
+      await change();
       await context.resume();
     }
     return (await rendering).getChannelData(0);
@@ -145,24 +156,27 @@ export async function runRingModRegression() {
     }
   }
 
-  const transitions = await renderGraph(({ context, ring, patch }) => {
-    const constant = (offset: number) => {
-      const source = new ConstantSourceNode(context, { offset });
-      source.start();
-      return source;
-    };
-    patch(constant(1), "input", "Oscillator");
-    const modulator = constant(-1);
-    let removeMod = () => {};
-    return [
-      () => {
-        removeMod = patch(modulator, "mod", "Oscillator");
-      },
-      () => ring.setMix(0), // Transition from -1 to +1 without an abrupt step.
-      () => ring.setMix(1),
-      () => removeMod(),
-    ];
-  });
+  const transitions = await renderGraph(
+    ({ context, ring, patch }) => {
+      const constant = (offset: number) => {
+        const source = new ConstantSourceNode(context, { offset });
+        source.start();
+        return source;
+      };
+      patch(constant(1), "input", "Oscillator");
+      const modulator = constant(-1);
+      let removeMod = () => {};
+      return [
+        () => {
+          removeMod = patch(modulator, "mod", "Oscillator");
+        },
+        () => ring.setMix(0), // Transition from -1 to +1 without an abrupt step.
+        () => ring.setMix(1),
+        () => removeMod(),
+      ];
+    },
+    4 * STEP_SECONDS + 256 / SAMPLE_RATE,
+  ); // Pause two render quanta into cable removal.
   const maxJump = transitions.reduce(
     (max, value, i) => (i === 0 ? 0 : Math.max(max, Math.abs(value - transitions[i - 1]))),
     0,

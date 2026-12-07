@@ -35,7 +35,7 @@ With the dev server running and Playwright's Chromium installed, run from `app/`
 node scripts/ring-mod.browser.mjs /path/to/playwright/index.mjs http://127.0.0.1:5173/
 ```
 
-The regression checks the rack, patching, MIDI pickup, persistence, legacy patches, and sidebands and smoothing with real `OfflineAudioContext` rendering.
+The regression checks the rack, patching, MIDI pickup, persistence, and legacy patches. It measures speaker output before and after explicitly resuming audio, and uses real `OfflineAudioContext` rendering to verify sidebands and smooth transitions, including a pause mid-fade.
 
 ## MIDI Learn
 

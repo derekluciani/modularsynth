@@ -39,6 +39,8 @@ try {
     };
     window.ringTest = {
       resumes: () => resumes,
+      audioState: () => masterAnalyser?.context.state,
+      startAudio: () => masterAnalyser.context.resume(),
       signalPeak() {
         if (!masterAnalyser) return 0;
         const data = new Float32Array(masterAnalyser.fftSize);
@@ -106,6 +108,48 @@ try {
     assert.equal(await page.getByRole("button", { name: /^Remove cable from / }).count(), count);
   };
 
+  const expectSuspendedSilence = async (phase) => {
+    const { state, peak } = await page.evaluate(async () => {
+      // Give a Chromium auto-resume and the resulting audio time to reach the analyser.
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      return { state: window.ringTest.audioState(), peak: window.ringTest.signalPeak() };
+    });
+    assert.deepEqual({ state, peak }, { state: "suspended", peak: 0 }, phase);
+  };
+
+  await frequency.waitFor();
+  await openDrawer.click();
+  await page.getByText(/^No active patches\./).waitFor();
+  await expectSuspendedSilence("Initializing Ring Mod must not start audio");
+  await add("osc-1", "filter-1");
+  await add("filter-1", "speaker");
+  await closeDrawer.click();
+  await slider("Oscillator 1 Pitch").press("End");
+  await slider("Oscillator 1 Level").press("ArrowRight");
+  await slider("Filter 1 Cutoff").press("End");
+  await expectSuspendedSilence("The unrelated speaker route must stay silent before Start Audio");
+  await openDrawer.click();
+  await add("lfo-1", "Ring Mod Mod In");
+  await waitForCableCount(3);
+  await expectSuspendedSilence("Adding Mod In must not wake the unrelated speaker route");
+  await cable("lfo-1", "Ring Mod Mod In").click();
+  await waitForCableCount(2);
+  await expectSuspendedSilence("Removing Mod In must not wake the unrelated speaker route");
+  // Explicitly resume the same native context without replacing the patch (as Load would).
+  await page.evaluate(() => window.ringTest.startAudio());
+  await page.waitForFunction(
+    () => window.ringTest.audioState() === "running" && window.ringTest.signalPeak() > 0.001,
+  );
+  await cable("filter-1", "speaker input").click();
+  await page.waitForFunction(() => window.ringTest.signalPeak() === 0);
+  await add("osc-1", "Ring Mod Audio In");
+  await add("Ring Mod → Audio Out", "speaker");
+  await page.waitForFunction(() => window.ringTest.signalPeak() > 0.001);
+  console.log(
+    "PASS initialization and Mod In edits stay silent until Start Audio; both routes play after resume",
+  );
+
+  await page.reload();
   await frequency.waitFor();
   const titles = await page.locator('[data-slot="card-title"]').allTextContents();
   const index = titles.indexOf("Ring Mod");

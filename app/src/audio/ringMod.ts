@@ -36,26 +36,33 @@ export function createRingMod({
   modInput.connect(product.gain);
   input.connect(product).connect(wet).connect(output);
   input.connect(dry).connect(output);
-  sine.start();
+
+  // Starting scheduled sources can implicitly resume a real-time context in Chromium.
+  let sineStarted = false;
+  function startSineWhenReady() {
+    if (!(context instanceof OfflineAudioContext) && context.state !== "running") return;
+    context.removeEventListener("statechange", startSineWhenReady);
+    sine.start();
+    sineStarted = true;
+  }
+  context.addEventListener("statechange", startSineWhenReady);
+  startSineWhenReady();
 
   const releases = new Set<() => void>();
   let activeModulators = 0;
 
   function connectModulator(source: AudioNode) {
     const cable = context.createGain();
-    const envelope = context.createConstantSource();
     cable.gain.value = 0;
-    envelope.offset.value = 0;
     source.connect(cable);
     cable.connect(modInput);
-    envelope.connect(cable.gain);
-    envelope.start();
 
-    const release = () => {
+    let cleanupTimer: ReturnType<typeof setTimeout> | undefined;
+    let fadeEnd: number | undefined;
+    function release() {
       releases.delete(release);
-      envelope.onended = null;
-      envelope.stop();
-      envelope.disconnect();
+      clearTimeout(cleanupTimer);
+      context.removeEventListener("statechange", checkCleanup);
       cable.disconnect();
       try {
         source.disconnect(cable);
@@ -63,22 +70,31 @@ export function createRingMod({
         // A source module may have already disconnected all its outputs on unmount.
         if (!(error instanceof DOMException && error.name === "InvalidAccessError")) throw error;
       }
-    };
+    }
+    function checkCleanup() {
+      clearTimeout(cleanupTimer);
+      if (fadeEnd === undefined) return;
+      // Wall time only wakes the check. Suspended audio must finish the fade after resuming.
+      const remaining = fadeEnd - context.currentTime;
+      if (remaining <= 0 || context.state === "closed") release();
+      else if (context.state === "running") {
+        cleanupTimer = setTimeout(checkCleanup, Math.ceil(remaining * 1000));
+      }
+    }
     releases.add(release);
 
     const now = context.currentTime;
-    fade(envelope.offset, 1, now);
+    fade(cable.gain, 1, now);
     if (activeModulators++ === 0) fade(internal.gain, 0, now);
 
     return () => {
-      if (!releases.has(release)) return;
+      if (!releases.has(release) || fadeEnd !== undefined) return;
       const now = context.currentTime;
       if (--activeModulators === 0) fade(internal.gain, 1, now);
-      // Keep the old signal connected while it fades, even when removing the last cable.
-      // Tie cleanup to the audio clock so suspending cannot cut the fade short.
-      fade(envelope.offset, 0, now);
-      envelope.onended = release;
-      envelope.stop(now + FADE_SECONDS);
+      fade(cable.gain, 0, now);
+      fadeEnd = now + FADE_SECONDS;
+      context.addEventListener("statechange", checkCleanup);
+      checkCleanup();
     };
   }
 
@@ -97,7 +113,8 @@ export function createRingMod({
     dispose() {
       for (const release of releases) release();
       activeModulators = 0;
-      sine.stop();
+      context.removeEventListener("statechange", startSineWhenReady);
+      if (sineStarted) sine.stop();
       for (const node of [input, output, dry, wet, product, internal, modInput, sine]) {
         node.disconnect();
       }
