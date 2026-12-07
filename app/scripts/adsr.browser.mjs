@@ -517,6 +517,7 @@ async function checkAdsr() {
   await waitForAmpCable();
   assert.equal(await currentCables.count(), 3);
   await closeDrawer();
+  await button("Start Audio").click();
   await audible();
   const basic = await exportPatch();
   assert.deepEqual(await readouts(), baselineReadouts);

@@ -17,6 +17,7 @@ import { LFO } from "./components/modules/LFO";
 import { Adsr } from "./components/modules/Adsr";
 import { Amp } from "./components/modules/Amp";
 import { Delay } from "./components/modules/Delay";
+import { Reverb } from "./components/modules/Reverb";
 import { Random } from "./components/modules/Random";
 import { RingMod } from "./components/modules/RingMod";
 import { Distortion } from "./components/modules/Distortion";
@@ -58,6 +59,7 @@ const Synth = () => {
         <Filter id="filter-2" name="Filter 2" />
         <Distortion id="distort" name="Distortion" />
         <Delay id="delay" name="Delay" />
+        <Reverb />
         <Random name="Random" />
         <RingMod />
       </ModuleRow>

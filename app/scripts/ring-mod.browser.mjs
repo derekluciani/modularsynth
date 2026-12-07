@@ -40,7 +40,6 @@ try {
     window.ringTest = {
       resumes: () => resumes,
       audioState: () => masterAnalyser?.context.state,
-      startAudio: () => masterAnalyser.context.resume(),
       signalPeak() {
         if (!masterAnalyser) return 0;
         const data = new Float32Array(masterAnalyser.fftSize);
@@ -137,8 +136,9 @@ try {
   await cable("lfo-1", "Ring Mod Mod In").click();
   await waitForCableCount(2);
   await expectSuspendedSilence("Removing Mod In must not wake the unrelated speaker route");
-  // Explicitly resume the same native context without replacing the patch (as Load would).
-  await page.evaluate(() => window.ringTest.startAudio());
+  await closeDrawer.click();
+  await button("Start Audio").click();
+  await openDrawer.click();
   await page.waitForFunction(
     () => window.ringTest.audioState() === "running" && window.ringTest.signalPeak() > 0.001,
   );
@@ -365,6 +365,9 @@ try {
       patch.connections,
       `${name} routing changed`,
     );
+  }
+  if ((await page.evaluate(() => window.ringTest.audioState())) === "suspended") {
+    await button("Start Audio").click();
   }
   await page.waitForFunction(() => window.ringTest.signalPeak() > 0.01);
   console.log(

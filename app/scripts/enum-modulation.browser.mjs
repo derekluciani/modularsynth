@@ -188,6 +188,7 @@ try {
   const size = (width) => page.setViewportSize({ width, height: 900 });
   await setPatch(fixture);
   await checkType(fields[2], "highpass");
+  await page.getByRole("button", { name: "Start Audio", exact: true }).click();
   await page.waitForFunction(() => window.enumTestGraph.context.state === "running");
   const originalWidths = new Map();
   for (const width of [1280, 375]) {
@@ -314,6 +315,7 @@ try {
   await page.getByText(/Waiting to load .Enum Round Trip/).waitFor();
   assert(await filter.isEnabled());
   await page.evaluate(() => window.releaseEnumTestRandom());
+  await page.getByRole("button", { name: "Start Audio", exact: true }).click();
   await checkType(fields[2], "bandpass");
   assert(await filter.isDisabled());
   await checkType(fields[0], ["sine", "sawtooth", "triangle"]);

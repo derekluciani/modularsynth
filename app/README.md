@@ -7,7 +7,7 @@ vp install
 vp run dev
 ```
 
-Open the local URL printed by the dev server. Press `Ctrl+C` to stop it.
+Open the local URL printed by the dev server. To hear a patch, choose **Start Audio** on the **Speaker** card, or use **Play** on the Sequencer or **Hold Gate** on the Envelope. Loading or importing a patch does not start audio. Press `Ctrl+C` to stop the dev server.
 
 ## Sequencer
 
@@ -53,6 +53,20 @@ node scripts/ring-mod.browser.mjs /path/to/playwright/index.mjs http://127.0.0.1
 ```
 
 The regression checks the rack, patching, MIDI pickup, persistence, and legacy patches. It measures speaker output before and after explicitly resuming audio, and uses real `OfflineAudioContext` rendering to verify sidebands and smooth transitions, including a pause mid-fade.
+
+## Reverb
+
+1. Set your listening level low and load **Basic Patch + ADSR**. In **Connect modules**, remove the **amp → speaker** cable. Connect **amp** to **Reverb Audio In**, then **Reverb → Audio Out** to **speaker**. Leave the Envelope connected to Amp so it shapes the voice _before_ Reverb.
+2. Press and release **Hold Gate** for a short note; the tail should keep ringing after the envelope closes. Switch **Style** between Room (close reflections), Hall (a slower bloom), and Plate (a bright, dense tail) without moving the other controls. Switch styles during a note to check for a smooth transition.
+3. Try short and long **Decay**. **Pre-delay** shifts only the wet signal; **Tone** darkens or brightens it. At **Mix** 0% you should hear the unchanged dry voice; at 100% you should hear only the reverb. Save or export to keep the settings and cables, not the current tail or MIDI assignments.
+
+With the dev server running and Playwright's Chromium installed, run from `app/`:
+
+```sh
+node scripts/reverb.browser.mjs /path/to/playwright/index.mjs http://127.0.0.1:5173/
+```
+
+The regression checks keyboard controls, routing and real speaker output, MIDI pickup, patch persistence, and deterministic `OfflineAudioContext` rendering of the wet/dry paths and live transitions. Listening at a safe volume is still needed to audition the styles and transitions before merging.
 
 ## MIDI Learn
 

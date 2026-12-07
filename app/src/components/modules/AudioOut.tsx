@@ -1,4 +1,11 @@
-import React, { useEffect, useRef, useState, useMemo } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useMemo,
+  useSyncExternalStore,
+} from "react";
 import { useAudioContext } from "../../context/AudioContext";
 import { useAudioModule } from "../../audio/useAudioModule";
 import { dbToGain } from "../../audio/scales";
@@ -26,7 +33,15 @@ const volumeScale = linearSlider({ min: -60, max: 0, step: 0.5 });
 const panScale = linearSlider({ min: -1, max: 1, step: 0.1 });
 
 export const AudioOut: React.FC<AudioOutProps> = ({ id }) => {
-  const { audioCtx, analyserNode } = useAudioContext();
+  const { audioCtx, analyserNode, resumeContext } = useAudioContext();
+  const subscribeToAudio = useCallback(
+    (notify: () => void) => {
+      audioCtx?.addEventListener("statechange", notify);
+      return () => audioCtx?.removeEventListener("statechange", notify);
+    },
+    [audioCtx],
+  );
+  const audioState = useSyncExternalStore(subscribeToAudio, () => audioCtx?.state);
   const defaultValues =
     (DEFAULT_PATCH.modules[id as keyof typeof DEFAULT_PATCH.modules] as unknown as AudioOutState) ||
     {};
@@ -245,6 +260,16 @@ export const AudioOut: React.FC<AudioOutProps> = ({ id }) => {
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-6 pt-4">
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={audioState !== "suspended"}
+          onClick={() => {
+            void resumeContext().catch((error) => console.error("Failed to resume audio:", error));
+          }}
+        >
+          {audioState === "running" ? "Audio running" : "Start Audio"}
+        </Button>
         {/* Volume */}
         <div className="space-y-2">
           <div className="flex justify-between text-xs text-zinc-400">

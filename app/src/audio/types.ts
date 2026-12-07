@@ -22,6 +22,7 @@ export type ModuleType =
   | "Random"
   | "RingMod"
   | "Delay"
+  | "Reverb"
   | "Amp"
   | "AudioOut"
   | "Distortion";

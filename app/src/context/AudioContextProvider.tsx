@@ -20,6 +20,7 @@ import {
   RANDOM_RATE,
 } from "../audio/patchLoad";
 import { RING_MOD_ID } from "../audio/ringMod";
+import { REVERB_ID } from "../audio/reverb";
 import { createSequencerAudio } from "../audio/sequencerAudio";
 import { SEQUENCER_ID } from "../audio/sequencerPattern";
 import { AudioContextReact } from "./AudioContext";
@@ -262,7 +263,8 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
     // New modules also need defaults applied when a legacy patch omits them.
     const ringMod = getModule(modules, RING_MOD_ID);
     const adsr = getModule(modules, ADSR_ID);
-    if (!ringMod || !adsr) return;
+    const reverb = getModule(modules, REVERB_ID);
+    if (!ringMod || !adsr || !reverb) return;
     const prepared = preparePatchLoad(patch, modules);
     if (prepared.kind === "waiting") return;
     if (prepared.needsRandomAudio) {
@@ -285,6 +287,7 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
     }
     if (!Object.hasOwn(patch.modules, RING_MOD_ID)) ringMod.setState({});
     if (!Object.hasOwn(patch.modules, ADSR_ID)) adsr.setState({});
+    if (!Object.hasOwn(patch.modules, REVERB_ID)) reverb.setState({});
 
     // Let parameter effects run before connecting the patch's cables. Only another
     // accepted patch or a graph reset can cancel this restore, not a pending request.
