@@ -114,7 +114,7 @@ node scripts/patch-audio-start.browser.mjs /path/to/playwright/index.mjs http://
 node scripts/patch-audio-start.browser.mjs /path/to/playwright/index.mjs http://127.0.0.1:4173/ webkit
 ```
 
-The regression checks real speaker output and painted spectrum bars after selecting a factory or saved preset, without needing **Start Audio**. It also checks that preset selection respects transport, gates, and mute settings; that opening the menu, importing, saving, and editing settings do not enable audio; and that **Start Audio**, **Play**, and **Hold Gate** still work. It runs with strict and permissive autoplay in Chromium and with a real `interrupted` startup in WebKit.
+The regression checks real speaker output and painted spectrum bars after selecting a factory or saved preset, without needing **Start Audio**. It records speaker analyser peaks from startup to catch transient leaks when replacing a dormant patch with a muted or Random-dependent preset. It also checks that an already-playing patch continues while its replacement waits, that opening the menu, importing, saving, and editing settings do not enable audio, and that **Start Audio**, **Play**, and **Hold Gate** still work. It runs with strict and permissive autoplay in Chromium and with a real `interrupted` startup in WebKit.
 
 ## Sequencer audio regression (#39)
 

@@ -10,6 +10,11 @@ const readPreset = (name) =>
   readFile(new URL(`../src/data/presets/${name}.json`, import.meta.url), "utf8");
 const melody = await readPreset("Melody + Drone");
 const basic = JSON.parse(await readPreset("Basic Patch"));
+const mutedBasic = {
+  ...basic,
+  name: "Dormant mute regression",
+  modules: { ...basic.modules, speaker: { ...basic.modules.speaker, isMuted: true } },
+};
 const adsr = {
   ...basic,
   modules: { ...basic.modules, adsr: { attack: 0.01, decay: 0.1, sustain: 0.7, release: 0.2 } },
@@ -49,7 +54,7 @@ const importPatch = (page, patch) =>
     buffer: Buffer.from(JSON.stringify(patch)),
   });
 
-async function withFreshPage(browser, test) {
+async function withFreshPage(browser, test, { savedPreset, randomWorklet } = {}) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   page.setDefaultTimeout(6000);
   const cdp = engine === "chromium" ? await page.context().newCDPSession(page) : null;
@@ -87,59 +92,92 @@ async function withFreshPage(browser, test) {
         if (text.startsWith(prefix)) webkitSample = JSON.parse(text.slice(prefix.length));
       });
     }
-    await page.addInitScript((pushSamples) => {
-      if (window !== window.top) return;
-      const Context = window.AudioContext;
-      let master;
-      let resumes = 0;
-      const states = [];
-      window.AudioContext = class extends Context {
-        resume() {
-          resumes++;
-          return super.resume();
+    await page.addInitScript(
+      ({ pushSamples, savedPreset, randomWorklet }) => {
+        if (window !== window.top) return;
+        if (savedPreset) localStorage.setItem("synth_presets", JSON.stringify([savedPreset]));
+        if (randomWorklet) {
+          const addModule = Reflect.get(AudioWorklet.prototype, "addModule");
+          const { promise, resolve } = Promise.withResolvers();
+          window.releaseRandomWorklet = resolve;
+          AudioWorklet.prototype.addModule = async function (url, options) {
+            if (url === "/processors/random-processor.js") {
+              await promise;
+              if (randomWorklet === "fail") throw new Error("Injected Random worklet failure");
+            }
+            return addModule.call(this, url, options);
+          };
         }
-        createAnalyser() {
-          const node = super.createAnalyser();
-          if (!master || master.context.state === "closed") {
-            master = node;
-            this.addEventListener("statechange", () => {
-              if (master === node) states.push(this.state);
-            });
+        const Context = window.AudioContext;
+        let master;
+        let peakSinceStart = 0;
+        let resumes = 0;
+        const states = [];
+        window.AudioContext = class extends Context {
+          resume() {
+            resumes++;
+            return super.resume();
           }
-          return node;
-        }
-      };
-      window.patchAudioProbe = () => {
-        if (!master || master.context.state === "closed") return null;
-        const data = new Float32Array(master.fftSize);
-        master.getFloatTimeDomainData(data);
-        const spectrum = new Uint8Array(master.frequencyBinCount);
-        master.getByteFrequencyData(spectrum);
-        const canvas = document.querySelector("canvas");
-        // A flat spectrum is a solid background; bars add color to this row of pixels.
-        const row = canvas
-          ?.getContext("2d")
-          ?.getImageData(0, canvas.height - 4, canvas.width, 1).data;
-        return {
-          state: master.context.state,
-          time: master.context.currentTime,
-          peak: Math.max(...data.map(Math.abs)),
-          fftPeak: Math.max(...spectrum),
-          bars: row?.some((channel, i) => channel !== row[i % 4]) ?? false,
-          resumes,
-          states,
-          activated: navigator.userActivation.hasBeenActive,
-          ready: Boolean(document.querySelector('input[type="file"]')),
-          bpm: document.querySelector('.sequencer input[type="number"]')?.value,
+          createAnalyser() {
+            const node = super.createAnalyser();
+            if (!master || master.context.state === "closed") {
+              master = node;
+              this.addEventListener("statechange", () => {
+                if (master === node) states.push(this.state);
+              });
+            }
+            return node;
+          }
         };
-      };
-      if (pushSamples) {
-        setInterval(
-          () => console.debug(`patch-audio-sample:${JSON.stringify(window.patchAudioProbe())}`),
-          50,
-        );
-      }
-    }, !cdp);
+        const waveform = new Float32Array(2048);
+        const readPeak = () => {
+          master.getFloatTimeDomainData(waveform);
+          let peak = 0;
+          for (const sample of waveform) peak = Math.max(peak, Math.abs(sample));
+          peakSinceStart = Math.max(peakSinceStart, peak);
+          return peak;
+        };
+        // Keep the maximum over overlapping analyser windows, including the first
+        // frames after resume, rather than polling only after the new patch is wired.
+        if (savedPreset || randomWorklet) {
+          const capturePeak = () => {
+            if (master && master.context.state !== "closed") readPeak();
+            requestAnimationFrame(capturePeak);
+          };
+          requestAnimationFrame(capturePeak);
+        }
+        window.patchAudioProbe = () => {
+          if (!master || master.context.state === "closed") return null;
+          const spectrum = new Uint8Array(master.frequencyBinCount);
+          master.getByteFrequencyData(spectrum);
+          const canvas = document.querySelector("canvas");
+          // A flat spectrum is a solid background; bars add color to this row of pixels.
+          const row = canvas
+            ?.getContext("2d")
+            ?.getImageData(0, canvas.height - 4, canvas.width, 1).data;
+          return {
+            state: master.context.state,
+            time: master.context.currentTime,
+            peak: readPeak(),
+            peakSinceStart,
+            fftPeak: Math.max(...spectrum),
+            bars: row?.some((channel, i) => channel !== row[i % 4]) ?? false,
+            resumes,
+            states,
+            activated: navigator.userActivation.hasBeenActive,
+            ready: Boolean(document.querySelector('input[type="file"]')),
+            bpm: document.querySelector('.sequencer input[type="number"]')?.value,
+          };
+        };
+        if (pushSamples) {
+          setInterval(
+            () => console.debug(`patch-audio-sample:${JSON.stringify(window.patchAudioProbe())}`),
+            50,
+          );
+        }
+      },
+      { pushSamples: !cdp, savedPreset, randomWorklet },
+    );
     await page.goto(url);
     const initial = await until((sample) => sample.ready, "App not ready");
     assert.equal(initial.activated, false, "The fresh page must not have a gesture");
@@ -181,6 +219,10 @@ async function withFreshPage(browser, test) {
       );
     await test({
       page,
+      releaseRandom: () =>
+        cdp
+          ? evaluate("window.releaseRandomWorklet()")
+          : page.evaluate(() => window.releaseRandomWorklet()),
       evaluate: cdp ? evaluate : null,
       until,
       expectSilent,
@@ -261,6 +303,117 @@ for (const policy of policies) {
       await checkCables(page, "amp to speaker input");
       await runningSilent("Selecting a preset must respect its saved speaker mute");
     });
+
+    await withFreshPage(
+      browser,
+      async ({ page, expectSilent, until, audible }) => {
+        await importPatch(page, basic);
+        await checkCables(page, "amp to speaker input");
+        await expectSilent(true, "The unmuted imported Basic Patch must remain dormant");
+        await load(page, mutedBasic.name);
+        await checkCables(page, "amp to speaker input");
+        const sample = await until(
+          ({ state, time }) => state === "running" && time > 0.2,
+          "Selecting the muted preset must still start the audio clock",
+        );
+        assert.equal(sample.resumes, 1);
+        assert(
+          sample.peakSinceStart < 1e-5,
+          `Muted preset leaked startup audio: ${sample.peakSinceStart}`,
+        );
+        await load(page, "Basic Patch");
+        await audible();
+        console.log(`PASS muted preset startup peak ${sample.peakSinceStart} and later playback`);
+      },
+      { savedPreset: mutedBasic },
+    );
+
+    for (const randomWorklet of ["hold", "fail", "supersede"]) {
+      await withFreshPage(
+        browser,
+        async ({ page, expectSilent, until, releaseRandom, audible }) => {
+          await importPatch(page, basic);
+          await checkCables(page, "filter-1 to amp input", "amp to speaker input");
+          await expectSilent(true, "The unmuted imported Basic Patch must remain dormant");
+          await load(page, "On The Run");
+          await page
+            .getByRole("status")
+            .filter({ hasText: "Waiting to load “On The Run”" })
+            .waitFor();
+          await checkCables(page, "filter-1 to amp input", "amp to speaker input");
+          const sample = await until(
+            ({ state, time }) => state === "running" && time > 0.25,
+            "Preset selection must resume audio before Random is available",
+          );
+          assert.equal(sample.resumes, 1);
+          assert(
+            sample.peakSinceStart < 1e-5,
+            `Pending preset leaked startup audio: ${sample.peakSinceStart}`,
+          );
+          if (randomWorklet === "supersede") {
+            await importPatch(page, adsr);
+            await checkCables(page, "Envelope → Envelope Out to Amp Envelope In");
+            await releaseRandom();
+            await page
+              .getByText("Processor loading…", { exact: true })
+              .waitFor({ state: "hidden" });
+            const superseded = await until(
+              ({ time }) => time > sample.time + 0.2,
+              "Audio clock must keep advancing after supersession",
+            );
+            assert(superseded.peakSinceStart < 1e-5, "Supersession leaked the dormant patch");
+            await button(page, "Hold Gate").focus();
+            await page.keyboard.down("Space");
+            assert.equal((await audible()).resumes, 1, "The superseding patch must be playable");
+            await page.keyboard.up("Space");
+            console.log(
+              `PASS pending preset superseded by an imported gated patch (peak ${superseded.peakSinceStart})`,
+            );
+            return;
+          }
+          await releaseRandom();
+          if (randomWorklet === "fail") {
+            await page
+              .getByRole("status")
+              .filter({ hasText: "Could not load “On The Run”" })
+              .waitFor();
+            await checkCables(page, "filter-1 to amp input", "amp to speaker input");
+          } else {
+            await checkCables(page, "random to osc-1 pitch", "delay to amp input");
+          }
+          assert.equal((await audible()).resumes, 1, "Output must recover without another gesture");
+          console.log(
+            `PASS pending preset startup peak ${sample.peakSinceStart}, Random ${randomWorklet} recovery`,
+          );
+        },
+        { randomWorklet },
+      );
+    }
+
+    await withFreshPage(
+      browser,
+      async ({ page, audible, until, releaseRandom }) => {
+        await load(page, "Basic Patch");
+        const before = await audible();
+        await load(page, "On The Run");
+        await page
+          .getByRole("status")
+          .filter({ hasText: "Waiting to load “On The Run”" })
+          .waitFor();
+        const waiting = await until(
+          ({ time }) => time > before.time + 0.25,
+          "Audio clock did not advance while waiting for Random",
+        );
+        assert.equal(waiting.resumes, before.resumes);
+        assert.deepEqual(waiting.states, before.states);
+        assert(waiting.peak > 0.001, "Waiting must not mute an already running patch");
+        await releaseRandom();
+        await checkCables(page, "random to osc-1 pitch", "delay to amp input");
+        await audible();
+        console.log("PASS already-running audio continues during a pending load");
+      },
+      { randomWorklet: "hold" },
+    );
 
     await withFreshPage(browser, async ({ page, audible }) => {
       await load(page, "Melody + Drone");

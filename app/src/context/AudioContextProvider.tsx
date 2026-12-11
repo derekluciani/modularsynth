@@ -48,14 +48,21 @@ function describePatchLoad(load: PatchLoad) {
   }
 }
 
+function canResumeAudio(ctx: AudioContext) {
+  // WebKit can report interrupted before the first explicit playback gesture.
+  return ctx.state === "suspended" || ctx.state === "interrupted";
+}
+
 export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ children }) => {
   const [audioGraph, setAudioGraph] = useState<{
     audioCtx: AudioContext;
     analyserNode: AnalyserNode;
+    speakerOutput: GainNode;
     sequencerAudio: ReturnType<typeof createSequencerAudio>;
   } | null>(null);
   const audioCtx = audioGraph?.audioCtx ?? null;
   const analyserNode = audioGraph?.analyserNode ?? null;
+  const speakerOutput = audioGraph?.speakerOutput ?? null;
   const sequencer = audioGraph?.sequencerAudio.transport ?? null;
   const [randomWorklet, setRandomWorklet] = useState<RandomWorklet>({ kind: "loading" });
   const [modules, setModules] = useState<Record<string, AudioModuleRegistryItem>>({});
@@ -72,10 +79,27 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
   const latestLoad = useRef<PatchLoad | null>(null);
   const cableRestoreTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  const publishPatchLoad = useCallback((load: PatchLoad) => {
-    latestLoad.current = load;
-    setPatchLoad(load);
-  }, []);
+  const releaseStartupOutput = useCallback(() => {
+    const load = latestLoad.current;
+    // A superseding request inherits the guard, even if an earlier accepted
+    // patch restores its cables while the new request is still pending.
+    if (
+      cableRestoreTimer.current !== undefined ||
+      load?.kind === "reading" ||
+      load?.kind === "waiting"
+    )
+      return;
+    speakerOutput?.gain.setValueAtTime(1, speakerOutput.context.currentTime);
+  }, [speakerOutput]);
+
+  const publishPatchLoad = useCallback(
+    (load: PatchLoad) => {
+      latestLoad.current = load;
+      setPatchLoad(load);
+      if (load.kind === "idle" || load.kind === "failed") releaseStartupOutput();
+    },
+    [releaseStartupOutput],
+  );
 
   useEffect(() => {
     let disposed = false;
@@ -91,11 +115,12 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
     });
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 2048;
-    analyser.connect(ctx.destination);
+    const speakerOutput = ctx.createGain();
+    speakerOutput.connect(analyser).connect(ctx.destination);
     const sequencerAudio = createSequencerAudio(ctx);
 
     // oxlint-disable-next-line react/set-state-in-effect -- Publish the external audio graph created on mount without waiting for the worklet.
-    setAudioGraph({ audioCtx: ctx, analyserNode: analyser, sequencerAudio });
+    setAudioGraph({ audioCtx: ctx, analyserNode: analyser, speakerOutput, sequencerAudio });
 
     let worklet: AudioWorkletNode | undefined;
     let output: GainNode | undefined;
@@ -157,11 +182,21 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
   }, [patchConnections]);
 
   const resumeContext = useCallback(async () => {
-    // WebKit can report interrupted before the first explicit playback gesture.
-    if (audioCtx && (audioCtx.state === "suspended" || audioCtx.state === "interrupted")) {
-      await audioCtx.resume();
-    }
+    if (audioCtx && canResumeAudio(audioCtx)) await audioCtx.resume();
   }, [audioCtx]);
+
+  const selectPreset = useCallback(
+    (patch: Patch) => {
+      // Resume in the selection gesture, but don't expose cables from a dormant
+      // patch. Leave an already audible patch playing while its replacement waits.
+      if (audioCtx && canResumeAudio(audioCtx)) {
+        speakerOutput?.gain.setValueAtTime(0, audioCtx.currentTime);
+      }
+      publishPatchLoad({ kind: "waiting", patch });
+      void resumeContext().catch((error) => console.error("Failed to resume audio:", error));
+    },
+    [audioCtx, publishPatchLoad, resumeContext, speakerOutput],
+  );
 
   const registerModule = useCallback((id: string, data: AudioModuleRegistryItem) => {
     modulesRef.current = { ...modulesRef.current, [id]: data };
@@ -229,17 +264,12 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
   }, [patchConnections]);
 
   const resetConnections = useCallback(() => {
-    publishPatchLoad({ kind: "idle" });
     clearConnections();
+    publishPatchLoad({ kind: "idle" });
   }, [clearConnections, publishPatchLoad]);
 
   const loadPatch = useCallback(
-    (input: Patch | File) => {
-      if (!(input instanceof File)) {
-        publishPatchLoad({ kind: "waiting", patch: input });
-        return;
-      }
-
+    (input: File) => {
       // A file selection supersedes earlier requests immediately, not when the read resolves.
       const reading: PatchLoad = { kind: "reading" };
       publishPatchLoad(reading);
@@ -298,7 +328,6 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
 
     // Let parameter effects run before connecting the patch's cables. Only another
     // accepted patch or a graph reset can cancel this restore, not a pending request.
-    publishPatchLoad({ kind: "idle" });
     if (prepared.connections.length > 0) {
       cableRestoreTimer.current = setTimeout(() => {
         cableRestoreTimer.current = undefined;
@@ -306,10 +335,12 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
         // Only restore patterns for tracks whose cables actually connected.
         sequencer.load(patch.modules[SEQUENCER_ID]);
         setConnections(patchConnections.getConnections());
+        releaseStartupOutput();
       }, 50);
     } else {
       sequencer.load(patch.modules[SEQUENCER_ID]);
     }
+    publishPatchLoad({ kind: "idle" });
   }, [
     clearConnections,
     connectCable,
@@ -318,6 +349,7 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
     patchLoad,
     publishPatchLoad,
     randomWorklet,
+    releaseStartupOutput,
     sequencer,
   ]);
 
@@ -327,13 +359,14 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
   }, [applyReadyPatch]);
 
   const restoreDefaultPatch = useCallback(() => {
-    loadPatch(DEFAULT_PATCH);
-  }, [loadPatch]);
+    publishPatchLoad({ kind: "waiting", patch: DEFAULT_PATCH });
+  }, [publishPatchLoad]);
 
   const value: AudioContextType = useMemo(
     () => ({
       audioCtx,
       analyserNode,
+      speakerOutput,
       sequencer,
       randomWorklet,
       patchLoadMessage: describePatchLoad(patchLoad),
@@ -347,11 +380,13 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
       resetConnections,
       restoreDefaultPatch,
       resumeContext,
+      selectPreset,
       loadPatch,
     }),
     [
       audioCtx,
       analyserNode,
+      speakerOutput,
       sequencer,
       randomWorklet,
       patchLoad,
@@ -365,6 +400,7 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
       resetConnections,
       restoreDefaultPatch,
       resumeContext,
+      selectPreset,
       loadPatch,
     ],
   );
