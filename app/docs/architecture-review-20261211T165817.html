@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Architecture review · Modular Synthesizer</title>
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+  <script type="module">
+    import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+    mermaid.initialize({
+      startOnLoad: false, securityLevel: "strict", theme: "base",
+      themeVariables: { fontFamily: "system-ui", fontSize: "15px", primaryColor: "#fffdf6", primaryTextColor: "#172621", primaryBorderColor: "#52635a", lineColor: "#52635a" },
+      flowchart: { htmlLabels: false, curve: "linear", nodeSpacing: 20, rankSpacing: 30 }
+    });
+    await mermaid.run({querySelector: ".mermaid"});
+  </script>
+  <style>
+    :root{color-scheme:light;--paper:#f0eee5;--card:#fffdf6;--ink:#172621;--sub:#485b50;--rule:#c3ccc1;--green:#16352b;--mint:#c9eccb;--rust:#a12e24;--diagram:#f5f5ec;--mono:ui-monospace,SFMono-Regular,Menlo,monospace}
+    *,*::before,*::after{box-sizing:border-box}
+    body{background:var(--paper);color:var(--ink);font:1rem/1.55 system-ui,sans-serif;margin:0}
+    main{max-inline-size:72rem;margin-inline:auto;padding:clamp(1rem,4vw,4rem)}
+    h1,h2,h3,p,figure,ol,ul,dl,dd{margin:0}
+    a{color:inherit;text-underline-offset:.2em}
+    a:hover{text-decoration-thickness:.13em}
+    a:focus-visible{outline:2px solid currentColor;outline-offset:4px}
+    .hero{background:var(--green);color:var(--card);border:1px solid #102b22;border-radius:1rem;padding:clamp(1.25rem,4.5vw,4rem)}
+    .eyebrow,.panel-title,dt,.meta,.label{font:700 .73rem/1.45 var(--mono);letter-spacing:.09em;text-transform:uppercase}
+    .hero .eyebrow,.top .eyebrow{color:var(--mint)}
+    h1{font:normal clamp(2.2rem,6vw,5rem)/.97 Georgia,serif;letter-spacing:-.054em;margin-block:.58rem 1.15rem}
+    .meta{color:#d5e4d8;letter-spacing:.04em}
+    .hero nav ol,.legend ul{display:flex;flex-wrap:wrap;list-style:none;padding:0;gap:.55rem 1.25rem}
+    .hero nav{margin-block-start:1.5rem;padding-block-start:1rem;border-block-start:1px solid #779586}
+    .hero nav a{display:inline-flex;align-items:baseline;gap:.45rem}
+    .hero nav a span{font:.76rem var(--mono);color:var(--mint)}
+    .legend{margin-block:1.3rem 2rem}
+    .legend li{display:flex;align-items:center;gap:.45rem;color:var(--sub);font-size:.81rem}
+    .key{display:inline-block;inline-size:1.1rem;block-size:.72rem;border:1px solid var(--sub);border-radius:.12rem}
+    .key.seam{border-style:dashed}.key.deep{background:var(--green)}.key.leak{border:0;color:var(--rust);font-weight:800;line-height:.72rem}
+    .card{background:var(--card);border:1px solid var(--rule);border-radius:1rem;padding:clamp(1rem,3.5vw,2.5rem);margin-block-end:1.4rem;scroll-margin-block:1rem}
+    .card-head{display:flex;flex-wrap:wrap;gap:.65rem 1rem;justify-content:space-between;align-items:baseline}
+    h2{font:normal clamp(1.65rem,3.5vw,2.65rem)/1.1 Georgia,serif;letter-spacing:-.035em}
+    .index{font:.93rem var(--mono);color:var(--sub);margin-inline-end:.45rem;vertical-align:.2em}
+    .badges{display:flex;flex-wrap:wrap;gap:.4rem}
+    .badge,.tag{border-radius:99px;padding:.22rem .65rem;white-space:nowrap;font-size:.77rem;font-weight:700}
+    .badge.strong{background:#d5ead4;color:#18432d}.badge.explore{background:#fae7b8;color:#694100}.badge.speculation{background:#e2e8f0;color:#28384e}
+    .tag{border:1px solid var(--rule);color:var(--sub)}
+    .evidence{padding:0;list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,23rem),1fr));gap:.2rem .85rem;margin-block:.55rem 1.2rem}
+    .evidence a{display:block;color:var(--sub);font:.79rem/1.6 var(--mono);overflow-wrap:anywhere}
+    .evidence-label{margin-block-start:1.05rem;color:var(--sub)}
+    .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.7rem;margin-block:1rem 1.2rem}
+    figure{min-inline-size:0;display:grid;grid-template-rows:auto 1fr auto;border:1px solid var(--rule);border-radius:.7rem;background:var(--diagram);padding:.8rem;min-block-size:18rem}
+    figcaption{border-block-end:1px solid var(--rule);padding-block-end:.55rem;display:flex;gap:.55rem;align-items:baseline}
+    figcaption span:first-child{font:700 .7rem var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--sub)}
+    figcaption span+span{font-size:.88rem;font-weight:650}
+    .diagram-note{font-size:.8rem;color:var(--sub);padding-block-start:.55rem;border-block-start:1px solid var(--rule)}
+    .diagram{display:grid;align-content:center;gap:.5rem;padding:.75rem 0;min-inline-size:0}
+    .flow,.mass{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.45rem;align-items:stretch}
+    .full{grid-column:1/-1}
+    .box,.deepbox{background:var(--card);border:1px solid #65776a;border-radius:.4rem;text-align:center;padding:.48rem .42rem;font-size:.83rem;font-weight:650;overflow-wrap:anywhere}
+    .box small,.deepbox small{font-weight:450;display:block;margin-block-start:.19rem;font-size:.77rem}
+    .box small{color:var(--sub)}
+    .dash{border-style:dashed}
+    .deepbox{background:var(--green);color:#fffdf6;border:3px solid #102a20;padding:.72rem .48rem}
+    .deepbox small{color:#d5e4d8}
+    .arrow{text-align:center;font:700 .85rem var(--mono);color:var(--sub)}
+    .arrow.race{color:var(--rust)}
+    .result{font:.77rem/1.45 var(--mono);color:var(--sub);text-align:center}
+    .mass .box,.mass .deepbox{display:grid;place-content:center;min-block-size:4.6rem}
+    .mermaid{display:none;margin:0;min-inline-size:0}
+    .mermaid[data-processed="true"]{display:grid;justify-items:center}
+    .mermaid[data-processed="true"]+.fallback{display:none}
+    .mermaid svg{display:block;max-inline-size:100%;block-size:auto}
+    .details{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:.55rem .95rem}
+    .details dt{color:var(--sub);padding-block-start:.25rem}
+    .details dd{line-height:1.45}
+    .wins{display:flex;flex-wrap:wrap;list-style:none;padding:0;gap:.35rem .85rem;margin-block-start:1.05rem}
+    .wins li{font-size:.83rem;background:#edf1e6;border:1px solid var(--rule);border-radius:.3rem;padding:.25rem .45rem}
+    .scope-note{padding:0 .3rem 1.45rem;font-size:.86rem;color:var(--sub)}
+    .scope-note p+p{margin-block-start:.45rem}
+    .top{background:var(--green);color:var(--card);border-radius:1rem;padding:clamp(1.2rem,3vw,2.4rem)}
+    .top h2{margin-block:.45rem .5rem}.top p{max-inline-size:66ch}.top a{display:inline-block;margin-block-start:.75rem;color:var(--mint)}
+    @media(max-width:42rem){.pair{grid-template-columns:minmax(0,1fr)}figure{min-block-size:15rem}}
+    @media(max-width:28rem){.details{grid-template-columns:minmax(0,1fr);gap:.15rem}.details dd{margin-block-end:.6rem}}
+  </style>
+</head>
+<body>
+<main class="mx-auto">
+  <header class="hero">
+    <p class="eyebrow">Architecture review / Modular Synthesizer</p>
+    <h1>Where the synth<br>could gain depth.</h1>
+    <p class="meta"><time datetime="2026-12-11">2026-12-11</time> &middot; HEAD 025d3e2 &middot; 45 recent commits</p>
+    <nav aria-label="Candidates"><ol><li><a href="#patch-load"><span>01</span>Patch load lifecycle</a></li><li><a href="#cable-rules"><span>02</span>Patch cable rules</a></li><li><a href="#midi-session"><span>03</span>MIDI session handoff</a></li></ol></nav>
+  </header>
+  <aside class="legend" aria-label="Diagram legend"><ul>
+    <li><span aria-hidden="true" class="key"></span> Module</li>
+    <li><span aria-hidden="true" class="key seam"></span> Seam</li>
+    <li><span aria-hidden="true" class="key leak">→</span> Leakage</li>
+    <li><span aria-hidden="true" class="key deep"></span> Deep module</li>
+  </ul></aside>
+  <section id="candidates" aria-label="Deepening opportunities" class="space-y-5"><article class="card" id="patch-load" aria-labelledby="title-patch-load">
+<header class="card-head"><h2 id="title-patch-load"><span class="index" aria-hidden="true">01</span>Deepen the Patch load lifecycle</h2>
+<div class="badges"><span class="badge strong">Strong</span><span class="tag">ports &amp; adapters</span></div></header>
+<p class="label evidence-label">Files</p><ul class="evidence"><li><a href="https://github.com/derekluciani/modularsynth/blob/025d3e2e37afe9d3aa7ab4d1b6321b26f27ab6b2/app/src/context/AudioContextProvider.tsx#L78-L102"><code>app/src/context/AudioContextProvider.tsx:78–102</code></a></li><li><a href="https://github.com/derekluciani/modularsynth/blob/025d3e2e37afe9d3aa7ab4d1b6321b26f27ab6b2/app/src/context/AudioContextProvider.tsx#L271-L357"><code>app/src/context/AudioContextProvider.tsx:271–357</code></a></li><li><a href="https://github.com/derekluciani/modularsynth/blob/025d3e2e37afe9d3aa7ab4d1b6321b26f27ab6b2/app/src/audio/patchLoad.ts#L58-L98"><code>app/src/audio/patchLoad.ts:58–98</code></a></li><li><a href="https://github.com/derekluciani/modularsynth/blob/025d3e2e37afe9d3aa7ab4d1b6321b26f27ab6b2/app/src/components/modules/AudioOut.tsx#L163-L190"><code>app/src/components/modules/AudioOut.tsx:163–190</code></a></li><li><a href="https://github.com/derekluciani/modularsynth/blob/025d3e2e37afe9d3aa7ab4d1b6321b26f27ab6b2/app/scripts/patch-cable-restore.browser.mjs#L9-L53"><code>app/scripts/patch-cable-restore.browser.mjs:9–53</code></a></li><li><a href="https://github.com/derekluciani/modularsynth/blob/025d3e2e37afe9d3aa7ab4d1b6321b26f27ab6b2/app/scripts/patch-audio-start.browser.mjs#L323-L429"><code>app/scripts/patch-audio-start.browser.mjs:323–429</code></a></li></ul>
+<div class="pair"><figure><figcaption><span>Before</span><span>One load, split across timing mechanisms</span></figcaption><div class="diagram"><div class="flow">
+        <div class="box ">New request<small>File read or preset gesture</small></div>
+        <div class="box ">Accepted patch<small>Earlier cable restore can still finish</small></div>
+        <div class="arrow full race">↓ both affect the startup guard ↓</div>
+        <div class="box full dash">React state + refs + timer<small>Random readiness · 50 ms delay · speaker gain</small></div>
+        <div class="arrow full ">↓</div>
+        <div class="result full">Settings → cables → Sequencer patterns</div>
+      </div></div><p class="diagram-note">The sequencing rules span request state, a timer, and the live graph.</p></figure><figure><figcaption><span>After</span><span>One owner for the ordering</span></figcaption><div class="diagram"><div class="flow">
+        <div class="box dash">Load preset<small>Resume in the selection gesture</small></div>
+        <div class="box dash">Import patch<small>Do not resume audio</small></div>
+        <div class="arrow full ">↓</div>
+        <div class="deepbox full">Patch load lifecycle<small>Waiting request ≠ accepted restore<br>Readiness → settings → cables → patterns → release startup guard</small></div>
+      </div></div><p class="diagram-note">Keep native gesture and audio behavior in the Web Audio adapter.</p></figure></div>
+<dl class="details"><dt>Problem</dt><dd>A newer request can be waiting while an earlier accepted cable restore must finish; React state, refs, and a timer jointly decide when to release the startup guard.</dd><dt>Solution</dt><dd>Put request supersession, readiness, and accepted-patch installation in one module; preserve gesture-time resume and leave browser audio behavior in the existing adapter.</dd>
+<dt>Deletion test</dt><dd>Removing preflight or the timer alone would move its readiness or ordering rules into callers rather than remove complexity.</dd><dt>Tests</dt><dd>Use controlled time to test stale imports, failed Random readiness, and an accepted restore finishing during a newer request. Keep Chromium and WebKit checks for a silent dormant patch, continued output from an already-playing patch, and a stopped Sequencer after replacement.</dd></dl>
+<ul class="wins" aria-label="Benefits"><li>Locality: one owner for ordering</li><li>Leverage: deterministic race tests</li><li>Browser tests verify startup audibility</li></ul></article>
+<article class="card" id="cable-rules" aria-labelledby="title-cable-rules">
+<header class="card-head"><h2 id="title-cable-rules"><span class="index" aria-hidden="true">02</span>Deepen the Patch cable rules</h2>
+<div class="badges"><span class="badge strong">Strong</span><span class="tag">in-process</span></div></header>
+<p class="label evidence-label">Files</p><ul class="evidence"><li><a href="https://github.com/derekluciani/modularsynth/blob/025d3e2e37afe9d3aa7ab4d1b6321b26f27ab6b2/app/src/audio/types.ts#L30-L50"><code>app/src/audio/types.ts:30–50</code></a></li><li><a href="https://github.com/derekluciani/modularsynth/blob/025d3e2e37afe9d3aa7ab4d1b6321b26f27ab6b2/app/src/components/PatchBay.tsx#L118-L218"><code>app/src/components/PatchBay.tsx:118–218</code></a></li><li><a href="https://github.com/derekluciani/modularsynth/blob/025d3e2e37afe9d3aa7ab4d1b6321b26f27ab6b2/app/src/audio/patchLoad.ts#L32-L98"><code>app/src/audio/patchLoad.ts:32–98</code></a></li><li><a href="https://github.com/derekluciani/modularsynth/blob/025d3e2e37afe9d3aa7ab4d1b6321b26f27ab6b2/app/src/audio/patching.ts#L115-L275"><code>app/src/audio/patching.ts:115–275</code></a></li><li><a href="https://github.com/derekluciani/modularsynth/blob/025d3e2e37afe9d3aa7ab4d1b6321b26f27ab6b2/app/src/components/modules/Random.tsx#L70-L97"><code>app/src/components/modules/Random.tsx:70–97</code></a></li><li><a href="https://github.com/derekluciani/modularsynth/blob/025d3e2e37afe9d3aa7ab4d1b6321b26f27ab6b2/app/src/audio/patching.test.ts#L354-L434"><code>app/src/audio/patching.test.ts:354–434</code></a></li></ul>
+<div class="pair"><figure><figcaption><span>Before</span><span>Three callers interpret ports</span></figcaption><div class="diagram"><pre class="mermaid">
+flowchart TB
+  A["Patch Bay"] --> D["Registry details"]
+  B["Restore preflight"] --> D
+  C["Cable attachment"] --> D
+  D --> E["Random, enum, gate, envelope"]
+  classDef seam fill:#fffdf6,stroke:#65776a,stroke-dasharray:4 3;
+  classDef leak fill:#fcebe6,stroke:#a12e24,color:#75271f;
+  class D seam;
+  class E leak;
+  linkStyle 0,1,2 stroke:#a12e24,stroke-width:1.7px;
+      </pre><div class="fallback flow">
+        <div class="box ">Patch Bay<small>Menu eligibility</small></div><div class="box ">Restore preflight<small>Random readiness</small></div>
+        <div class="box full">Cable attachment<small>Special-case routing</small></div>
+        <div class="arrow full race">↓ registry details leak to all three ↓</div>
+        <div class="box full dash">Raw nodes + special ports<small>Enum · gate · envelope · Ring Mod</small></div>
+      </div></div><p class="diagram-note">Each caller learns special port details, even though it asks a different question.</p></figure><figure><figcaption><span>After</span><span>One module interprets port meaning</span></figcaption><div class="diagram"><pre class="mermaid">
+flowchart TB
+  A["Menu"] --> D["Patch cable rules"]
+  B["Preflight"] --> D
+  C["Attachment"] --> D
+  D --> E["Existing detach ledger"]
+  classDef deep fill:#16352b,stroke:#102a20,stroke-width:3px,color:#fffdf6;
+  class D deep;
+      </pre><div class="fallback flow">
+        <div class="box ">Menu + preflight<small>What may be shown or restored?</small></div><div class="box ">Attachment<small>What can connect now?</small></div>
+        <div class="arrow full ">↓</div>
+        <div class="deepbox full">Patch cable rules<small>Port meaning + compatibility + availability</small></div>
+        <div class="arrow full ">↓</div>
+        <div class="box full">Existing detach ledger</div>
+      </div></div><p class="diagram-note">Keep menu suggestions distinct from live validation and attachment.</p></figure></div>
+<dl class="details"><dt>Problem</dt><dd>The Patch Bay, restore preflight, and live attachment each interpret special ports; Random makes the leak visible because its controls can register before its live output.</dd><dt>Solution</dt><dd>Put port meaning, compatibility, and availability behind one seam; keep menu labels and warning confirmation in the Patch Bay, and keep the cable detach ledger.</dd>
+<dt>Deletion test</dt><dd>Removing a caller’s port interpretation today forces it to reappear elsewhere; removing the detach ledger would spread cleanup, so keep it.</dd><dt>Tests</dt><dd>Check that valid dormant Random routes wait but occupied enum destinations and LFO Shape cycles are rejected; retain Ring Mod’s last-cable unlock and independent Sequencer Pitch/Gate checks. Keep lowercase menu labels separate from serialized wire IDs.</dd></dl>
+<ul class="wins" aria-label="Benefits"><li>Locality: special ports interpreted once</li><li>Leverage: three callers share rules</li><li>Test suggestions apart from attachment</li></ul></article>
+<article class="card" id="midi-session" aria-labelledby="title-midi-session">
+<header class="card-head"><h2 id="title-midi-session"><span class="index" aria-hidden="true">03</span>Deepen the MIDI session handoff</h2>
+<div class="badges"><span class="badge explore">Worth exploring</span><span class="tag">ports &amp; adapters</span></div></header>
+<p class="label evidence-label">Files</p><ul class="evidence"><li><a href="https://github.com/derekluciani/modularsynth/blob/025d3e2e37afe9d3aa7ab4d1b6321b26f27ab6b2/app/src/midi/MidiLearnProvider.tsx#L1-L10"><code>app/src/midi/MidiLearnProvider.tsx:1–10</code></a></li><li><a href="https://github.com/derekluciani/modularsynth/blob/025d3e2e37afe9d3aa7ab4d1b6321b26f27ab6b2/app/src/components/MidiControls.tsx#L127-L193"><code>app/src/components/MidiControls.tsx:127–193</code></a></li><li><a href="https://github.com/derekluciani/modularsynth/blob/025d3e2e37afe9d3aa7ab4d1b6321b26f27ab6b2/app/src/midi/midi-inputs.ts#L184-L251"><code>app/src/midi/midi-inputs.ts:184–251</code></a></li><li><a href="https://github.com/derekluciani/modularsynth/blob/025d3e2e37afe9d3aa7ab4d1b6321b26f27ab6b2/app/src/midi/midi-learn.ts#L94-L135"><code>app/src/midi/midi-learn.ts:94–135</code></a></li><li><a href="https://github.com/derekluciani/modularsynth/blob/025d3e2e37afe9d3aa7ab4d1b6321b26f27ab6b2/app/src/midi/midi-inputs.test.ts#L52-L85"><code>app/src/midi/midi-inputs.test.ts:52–85</code></a></li><li><a href="https://github.com/derekluciani/modularsynth/blob/025d3e2e37afe9d3aa7ab4d1b6321b26f27ab6b2/app/scripts/midi-input-restore.browser.mjs#L266-L405"><code>app/scripts/midi-input-restore.browser.mjs:266–405</code></a></li></ul>
+<div class="pair"><figure><figcaption><span>Before</span><span>Handoff assembled by the panel</span></figcaption><div class="diagram"><div class="mass">
+        <div class="box ">MIDI panel lifetime<small>Constructs + disposes MidiInputs</small></div>
+        <div class="box ">MIDI Learn provider lifetime<small>Constructs MidiLearn</small></div>
+        <div class="arrow full race">↓ coupled publication order ↓</div>
+        <div class="box ">Port selection<small>Open succeeded</small></div>
+        <div class="box ">Profile scope<small>Activate before selected state publishes</small></div>
+      </div></div><p class="diagram-note">The models are deep already; the panel assembles their handoff.</p></figure><figure><figcaption><span>After</span><span>MIDI session owns the handoff</span></figcaption><div class="diagram"><div class="mass">
+        <div class="box full dash">MIDI panel<small>Enable action, status, and focus</small></div>
+        <div class="arrow full ">↓</div>
+        <div class="deepbox full">App-scoped MIDI session<small>Port lifecycle + profile activation</small></div>
+        <div class="box ">MidiInputs<small>Port queue and reconnect</small></div>
+        <div class="box ">MidiLearn<small>Profiles and pickup</small></div>
+      </div></div><p class="diagram-note">Keep explicit Enable MIDI and retain the existing browser adapter.</p></figure></div>
+<dl class="details"><dt>Problem</dt><dd>The panel owns MIDI input construction and disposal, while the provider owns MIDI Learn; correct handoff depends on callback order across their two stores.</dd><dt>Solution</dt><dd>Give the app-scoped MIDI session ownership of the port-to-profile handoff; keep both models, explicit Enable MIDI, and DOM focus behavior.</dd>
+<dt>Deletion test</dt><dd>Replacing or unmounting the panel would currently require recreating session wiring; the non-React integration test already assembles it separately.</dd><dt>Tests</dt><dd>Cover failed switches returning to the saved input, same-device replug rearming pickup, and ignored stale CCs through the production handoff. Preserve browser checks for keyboard focus and no audio startup.</dd></dl>
+<ul class="wins" aria-label="Benefits"><li>Locality: one session lifetime</li><li>Leverage: test the production handoff</li><li>Panel focus stays browser-tested</li></ul></article></section>
+  <aside class="scope-note" aria-label="Scope and constraints"><p><strong>Leave in place:</strong> the fixed rack order and responsive geometry, the Sequencer’s tested clock/audio seam, and the existing browser adapters. Save and Export duplicate patch capture, but that’s a smaller cleanup.</p><p>Domain terms and constraints follow <a href="https://github.com/derekluciani/modularsynth/blob/025d3e2e37afe9d3aa7ab4d1b6321b26f27ab6b2/app/README.md">app/README.md</a> and <a href="https://github.com/derekluciani/modularsynth/blob/025d3e2e37afe9d3aa7ab4d1b6321b26f27ab6b2/app/AGENTS.md">app/AGENTS.md</a>. No project glossary or ADR directory was found.</p></aside>
+  <section class="top" id="top-recommendation" aria-labelledby="top-heading">
+    <p class="eyebrow">Top recommendation / 01</p>
+    <h2 id="top-heading">Deepen the Patch load lifecycle</h2>
+    <p>Start here: the recent audio-startup fixes all depended on the same ordering rules, and deterministic tests for those rules would give you leverage before touching cable routing.</p>
+    <a href="#patch-load">Return to candidate 01 ↑</a>
+  </section>
+</main>
+</body>
+</html>
