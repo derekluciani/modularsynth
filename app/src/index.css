@@ -256,8 +256,10 @@
 }
 
 [data-slot="module-row"][data-kind="output"] {
-  grid-template-columns: repeat(2, minmax(0, min(280px, calc((100% - var(--rack-gap)) / 2))));
-  justify-content: center;
+  /* Cap the pair as a unit; the two equal tracks split what remains after the gap. */
+  inline-size: 100%;
+  max-inline-size: calc(2 * 280px + var(--rack-gap));
+  margin-inline: auto;
 }
 
 [data-slot="module-row"] > [data-slot="card"] {

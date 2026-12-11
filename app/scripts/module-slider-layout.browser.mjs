@@ -21,10 +21,10 @@ try {
   await page.getByRole("menuitem", { name: "Melody + Drone", exact: true }).click();
   await page.getByRole("region", { name: "Sequencer", exact: true }).waitFor();
 
-  // Include both sides of each rack breakpoint, the output width cap, and the padding change.
+  // Cover the reported narrow layout as well as both sides of the rack breakpoints and width cap.
   const widths = [
-    320, 369, 370, 371, 375, 543, 544, 545, 549, 550, 551, 591, 592, 593, 639, 640, 641, 743, 744,
-    745, 919, 920, 921, 1095, 1096, 1097, 1280,
+    320, 369, 370, 371, 375, 448, 449, 450, 459, 460, 461, 543, 544, 545, 549, 550, 551, 591, 592,
+    593, 639, 640, 641, 743, 744, 745, 897, 898, 899, 919, 920, 921, 1095, 1096, 1097, 1280,
   ];
   for (const width of widths) {
     await page.setViewportSize({ width, height: 900 });
@@ -36,6 +36,7 @@ try {
       const footer = main.querySelector("footer");
       return {
         contentWidth,
+        contentLeft: main.getBoundingClientRect().left + parseFloat(style.paddingLeft),
         documentWidth: document.documentElement.scrollWidth,
         footer: footer.getBoundingClientRect().toJSON(),
         theme: footer.querySelector('[role="combobox"]').getBoundingClientRect().toJSON(),
@@ -44,6 +45,7 @@ try {
         rows: [...synth.querySelectorAll('[data-slot="module-row"]')].map((row) => ({
           ...row.getBoundingClientRect().toJSON(),
           gap: parseFloat(getComputedStyle(row).columnGap),
+          isOutput: row.dataset.kind === "output",
           overflow: row.scrollWidth > row.clientWidth,
           cards: [...row.children].map((card) => {
             const { width, top, left, right } = card.getBoundingClientRect();
@@ -54,6 +56,10 @@ try {
               right,
               title: card.querySelector('[data-slot="card-title"]').textContent,
               overflow: card.scrollWidth > card.clientWidth,
+              rails: [...card.querySelectorAll('[data-slot="slider-track"]')].map((rail) => {
+                const { left, right } = rail.getBoundingClientRect();
+                return { left, right };
+              }),
             };
           }),
         })),
@@ -71,7 +77,7 @@ try {
       ],
     );
     const lineCounts = rack.rows.map((row) => {
-      assert.equal(row.width, rack.contentWidth);
+      if (!row.isOutput) assert.equal(row.width, rack.contentWidth);
       assert(!row.overflow, `Rack row overflow at ${width}px`);
       const lines = new Map();
       for (const [index, card] of row.cards.entries()) {
@@ -108,14 +114,25 @@ try {
     );
     const [previous, output] = rack.rows.slice(-2);
     const [amp, speaker] = output.cards;
-    const outputWidth = Math.min(280, (output.width - output.gap) / 2);
+    const cardWidth = Math.min(280, (rack.contentWidth - output.gap) / 2);
     assert(amp.top >= previous.bottom && speaker.top === amp.top, `Output row at ${width}px`);
+    assert(
+      output.gap > 0 && Math.abs(speaker.left - amp.right - output.gap) < 0.02,
+      `Missing gap between Amp and Speaker at ${width}px`,
+    );
+    assert.deepEqual([amp.rails.length, speaker.rails.length], [1, 2]);
     for (const card of [amp, speaker]) {
-      assert(Math.abs(card.width - outputWidth) < 0.02, `${card.title} width at ${width}px`);
+      assert(Math.abs(card.width - cardWidth) < 0.02, `${card.title} width at ${width}px`);
+      for (const rail of card.rails) {
+        assert(
+          card.left < rail.left && rail.left < rail.right && rail.right < card.right,
+          `${card.title} slider rail escapes card at ${width}px`,
+        );
+      }
     }
     assert(
-      Math.abs(amp.left + speaker.right - output.left - output.right) < 0.02,
-      `Output pair not centered at ${width}px`,
+      Math.abs(amp.left + speaker.right - (2 * rack.contentLeft + rack.contentWidth)) < 0.02,
+      `Output pair not centered in main at ${width}px`,
     );
     const { footer, theme, credit } = rack;
     assert.equal(credit.top - theme.bottom, 8, `Footer order or gap at ${width}px`);
@@ -127,7 +144,7 @@ try {
     }
   }
   console.log(
-    `PASS ${engine}: centered Amp/Speaker row (280px cap) and stacked footer, rack order, half-width cap, wraps and full-width panels at 320–1280px`,
+    `PASS ${engine}: centered Amp/Speaker row (280px cap), gap and contained rails, stacked footer, rack order, half-width cap, wraps and full-width panels at 320–1280px`,
   );
 
   for (const width of [320, 1280]) {
