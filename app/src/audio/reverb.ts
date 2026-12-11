@@ -6,10 +6,10 @@ type ReverbStyle = (typeof REVERB_STYLES)[number];
 
 // Store decay in seconds, pre-delay in milliseconds, and mix/tone as fractions.
 export const REVERB_CONTROLS = {
-  decay: { label: "Decay", min: 0.1, max: 8, step: 0.1, initial: 1.5 },
-  mix: { label: "Mix", min: 0, max: 1, step: 0.01, initial: 0.25 },
-  preDelay: { label: "Pre-delay", min: 0, max: 200, step: 1, initial: 0 },
-  tone: { label: "Tone", min: 0, max: 1, step: 0.01, initial: 0.5 },
+  decay: { label: "Decay", min: 0.1, max: 8, step: 0.1 },
+  mix: { label: "Mix", min: 0, max: 1, step: 0.01 },
+  preDelay: { label: "Pre-delay", min: 0, max: 200, step: 1 },
+  tone: { label: "Tone", min: 0, max: 1, step: 0.01 },
 };
 
 type ControlId = keyof typeof REVERB_CONTROLS;
@@ -22,10 +22,10 @@ export function isReverbStyle(value: unknown): value is ReverbStyle {
 export function parseReverbSettings(input: Record<string, unknown>): ReverbSettings {
   function read(key: ControlId) {
     const value = input[key];
-    const { min, max, initial } = REVERB_CONTROLS[key];
+    const { min, max } = REVERB_CONTROLS[key];
     return typeof value === "number" && Number.isFinite(value)
       ? Math.max(min, Math.min(max, value))
-      : initial;
+      : min;
   }
   return {
     style: isReverbStyle(input.style) ? input.style : "Room",

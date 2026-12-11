@@ -18,9 +18,10 @@ try {
     "LFO 1": waveforms,
     "Filter 1": ["Lowpass", "Bandpass", "Highpass"],
     Distortion: ["None", "2x", "4x"],
+    Reverb: ["Room", "Hall", "Plate"],
   };
 
-  for (const width of [1280, 650, 375]) {
+  for (const width of [1280, 650, 375, 320]) {
     await page.setViewportSize({ width, height: 900 });
     for (const [name, options] of Object.entries(cases)) {
       const card = page.locator('[data-slot="card"]').filter({

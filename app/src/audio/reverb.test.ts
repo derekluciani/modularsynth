@@ -2,7 +2,7 @@ import { expect, it } from "vite-plus/test";
 import { parseReverbSettings } from "./reverb";
 
 it("defaults missing and invalid settings without coercing strings or accepting non-finite numbers", () => {
-  const defaults = { style: "Room", decay: 1.5, mix: 0.25, preDelay: 0, tone: 0.5 };
+  const defaults = { style: "Room", decay: 0.1, mix: 0, preDelay: 0, tone: 0 };
   expect(parseReverbSettings({})).toEqual(defaults);
   expect(
     parseReverbSettings({

@@ -201,7 +201,7 @@ export const Distortion: React.FC<DistortionProps> = ({ id, name }) => {
         <div className="space-y-2">
           <Label className="text-xs text-zinc-400">Oversample</Label>
           <Select value={oversample} onValueChange={(v) => setOversample(v as OverSampleType)}>
-            <SelectTrigger className="h-8 w-28 text-xs bg-zinc-950 border-zinc-800 text-zinc-100">
+            <SelectTrigger className="h-8 w-28 max-w-full text-xs bg-zinc-950 border-zinc-800 text-zinc-100">
               <SelectValue />
             </SelectTrigger>
             <SelectContent className="bg-zinc-950 border-zinc-800 text-zinc-100">

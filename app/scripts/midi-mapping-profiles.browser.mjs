@@ -294,8 +294,8 @@ try {
   await focused(page, create);
   assert(await drawer.isVisible(), "the profile dialog must handle Escape before the drawer");
   assert(await panel(page).isVisible(), "Escape must leave MIDI Learn open");
-  await choose(page, "Source", "Sequencer → Gate");
-  await choose(page, "Destination", "osc-1 Gate");
+  await choose(page, "Source", "sequencer → gate");
+  await choose(page, "Destination", "osc-1 gate");
   await button(drawer, "Add Patch").click();
   await button(drawer, "Close Connect modules").click();
   const sequencer = page.getByRole("region", { name: "Sequencer" });

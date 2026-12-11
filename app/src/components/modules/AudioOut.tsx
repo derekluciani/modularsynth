@@ -68,7 +68,10 @@ export const AudioOut: React.FC<AudioOutProps> = ({ id }) => {
     { moduleId: id, moduleName: "Audio Out", parameterId: "pan", label: "Pan", scale: panScale },
     defaultValues.pan ?? 0,
   );
-  const [isMuted, setIsMuted] = useState(defaultValues.isMuted ?? false);
+  const [muteMode, setMuteMode] = useState<"audible" | "live-muted" | "patch-muted">(
+    defaultValues.isMuted ? "patch-muted" : "audible",
+  );
+  const isMuted = muteMode !== "audible";
 
   // State for showing the speaker play/pause explanation tooltip
   const [showSpeakerTooltip, setShowSpeakerTooltip] = useState(false);
@@ -111,7 +114,7 @@ export const AudioOut: React.FC<AudioOutProps> = ({ id }) => {
     panner.connect(gain).connect(speakerOutput);
 
     panner.pan.value = pan;
-    gain.gain.value = dbToGain(volume);
+    gain.gain.value = isMuted ? 0 : dbToGain(volume);
 
     nodesRef.current = { panner, gain };
     setNodes({ panner, gain });
@@ -136,11 +139,13 @@ export const AudioOut: React.FC<AudioOutProps> = ({ id }) => {
   }, [pan, audioCtx, nodes]);
 
   useEffect(() => {
-    if (nodes && audioCtx) {
-      const targetVol = isMuted ? 0 : dbToGain(volume);
+    // Restored mutes are already exact. A new ramp at the same audio time can
+    // fade out from the previous level on WebKit instead of starting silent.
+    if (nodes && audioCtx && muteMode !== "patch-muted") {
+      const targetVol = muteMode === "live-muted" ? 0 : dbToGain(volume);
       nodes.gain.gain.setTargetAtTime(targetVol, audioCtx.currentTime, 0.01);
     }
-  }, [volume, isMuted, audioCtx, nodes]);
+  }, [volume, muteMode, audioCtx, nodes]);
 
   // Refs for state access in moduleDef
   const volumeRef = useRef(volume);
@@ -185,10 +190,10 @@ export const AudioOut: React.FC<AudioOutProps> = ({ id }) => {
                 // The normal gain effect still smooths live volume and mute edits.
                 if (isMuted) {
                   const now = nodes.gain.context.currentTime;
-                  nodes.gain.gain.cancelScheduledValues(now);
+                  nodes.gain.gain.cancelScheduledValues(0);
                   nodes.gain.gain.setValueAtTime(0, now);
                 }
-                setIsMuted(isMuted);
+                setMuteMode(isMuted ? "patch-muted" : "audible");
               }
             },
           }
@@ -210,7 +215,7 @@ export const AudioOut: React.FC<AudioOutProps> = ({ id }) => {
               size="icon-lg"
               className={`${isMuted ? "text-red-500" : "text-green-500"}`}
               onClick={() => {
-                setIsMuted(!isMuted);
+                setMuteMode(isMuted ? "audible" : "live-muted");
                 dismissSpeakerTooltip();
               }}
             >
@@ -235,21 +240,27 @@ export const AudioOut: React.FC<AudioOutProps> = ({ id }) => {
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-6 pt-4">
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={audioState !== "suspended" && audioState !== "interrupted"}
-          onClick={() => {
-            void resumeContext().catch((error) => console.error("Failed to resume audio:", error));
-          }}
-        >
-          {audioState === "running" ? "Audio running" : "Start Audio"}
-        </Button>
+        {(audioState === "suspended" || audioState === "interrupted") && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="max-w-full whitespace-normal"
+            onClick={() => {
+              void resumeContext().catch((error) =>
+                console.error("Failed to resume audio:", error),
+              );
+            }}
+          >
+            Start Audio
+          </Button>
+        )}
         {/* Volume */}
         <div className="space-y-2">
-          <div className="flex justify-between text-xs text-zinc-400">
-            <Label>Master Volume</Label>
-            <span>{volume} dB</span>
+          <div className="flex items-center justify-between gap-1 text-xs text-zinc-400">
+            <Label className="wrap-anywhere">Master Volume</Label>
+            <span className="min-w-[7ch] shrink-0 text-right whitespace-nowrap tabular-nums">
+              {volume} dB
+            </span>
           </div>
           <Slider {...volumeSlider} className="[&_.absolute]:bg-speaker" />
         </div>

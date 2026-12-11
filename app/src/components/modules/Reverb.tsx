@@ -20,7 +20,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { Slider } from "../ui/slider";
 
 function useReverbParameter(parameterId: keyof typeof REVERB_CONTROLS) {
-  const { label, initial, ...range } = REVERB_CONTROLS[parameterId];
+  const { label, ...range } = REVERB_CONTROLS[parameterId];
   return {
     label,
     ...useContinuousParameter(
@@ -31,7 +31,7 @@ function useReverbParameter(parameterId: keyof typeof REVERB_CONTROLS) {
         label,
         scale: linearSlider(range),
       },
-      initial,
+      REVERB_DEFAULTS[parameterId],
     ),
   };
 }

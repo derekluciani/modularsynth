@@ -196,8 +196,8 @@ try {
     originalWidths.set(width, await widths());
   }
   const unsupported = "Shape and Type can only be modulated by LFO or Random outputs.";
-  await reject("osc-2", "osc-1 Shape", unsupported);
-  await reject("Sequencer → Pitch", "filter-1 Type", unsupported);
+  await reject("osc-2", "osc-1 shape", unsupported);
+  await reject("sequencer → pitch", "filter-1 type", unsupported);
   await withBay(async () => {
     await draft("osc-2", "amp");
     await add.click();
@@ -214,16 +214,16 @@ try {
 
   // Explicit suspension gives a window where the cable is active but no real sample exists.
   await page.evaluate(() => window.enumTestGraph.context.suspend());
-  await wire("lfo-1", "osc-1 Shape", "osc-1 shape");
+  await wire("lfo-1", "osc-1 shape", "osc-1 shape");
   await checkType(fields[0], "sine");
   assert(await oscillator.isDisabled());
   await page.evaluate(() => window.enumTestGraph.context.resume());
   await size(1280);
-  await wire("lfo-1", "lfo-2 Shape", "lfo-2 shape");
-  await wire("random", "filter-1 Type", "filter-1 type");
-  await reject("random", "osc-1 Shape", "Remove the existing cable from this destination first.");
-  await reject("lfo-2", "lfo-1 Shape", "LFO Shape modulation cannot form a loop.");
-  await reject("lfo-1", "lfo-1 Shape", "LFO Shape modulation cannot form a loop.");
+  await wire("lfo-1", "lfo-2 shape", "lfo-2 shape");
+  await wire("random", "filter-1 type", "filter-1 type");
+  await reject("random", "osc-1 shape", "Remove the existing cable from this destination first.");
+  await reject("lfo-2", "lfo-1 shape", "LFO Shape modulation cannot form a loop.");
+  await reject("lfo-1", "lfo-1 shape", "LFO Shape modulation cannot form a loop.");
   for (const control of [oscillator, lfo, filter]) {
     assert(await control.isDisabled());
     assert.equal((await control.getAttribute("aria-describedby")) !== null, true);
@@ -283,7 +283,7 @@ try {
   await oscillator.press("Enter");
   await option("Square").click();
   await checkType(fields[0], "square");
-  await wire("lfo-1", "osc-1 Shape", "osc-1 shape");
+  await wire("lfo-1", "osc-1 shape", "osc-1 shape");
   await checkType(fields[0], ["sine", "sawtooth", "triangle"]);
   console.log(
     "PASS real Random worklet changes filter type; suspend holds, removal restores and re-enables",
@@ -349,8 +349,8 @@ try {
   assert(await oscillator.isEnabled());
   assert(await filter.isEnabled());
   await waitForVolume(true);
-  await wire("lfo-1", "osc-1 Shape", "osc-1 shape");
-  await wire("random", "filter-1 Type", "filter-1 type");
+  await wire("lfo-1", "osc-1 shape", "osc-1 shape");
+  await wire("random", "filter-1 type", "filter-1 type");
   await checkType(fields[2], "bandpass");
   await waitForVolume(true);
   await withBay(async () => {

@@ -48,9 +48,13 @@ try {
   async function addCable(name, destination) {
     await withPatchBay(async () => {
       await source.click();
-      await page.getByRole("option", { name: `Sequencer → ${name}`, exact: true }).click();
+      await page
+        .getByRole("option", { name: `sequencer → ${name.toLowerCase()}`, exact: true })
+        .click();
       await page.getByRole("combobox", { name: "Destination", exact: true }).click();
-      await page.getByRole("option", { name: `osc-1 ${destination}`, exact: true }).click();
+      await page
+        .getByRole("option", { name: `osc-1 ${destination.toLowerCase()}`, exact: true })
+        .click();
       await page.getByRole("button", { name: "Add Patch", exact: true }).click();
     });
   }

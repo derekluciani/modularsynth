@@ -50,9 +50,9 @@ try {
   });
   const addGateCable = async () => {
     await page.getByRole("combobox", { name: "Source", exact: true }).click();
-    await page.getByRole("option", { name: "Sequencer → Gate", exact: true }).click();
+    await page.getByRole("option", { name: "sequencer → gate", exact: true }).click();
     await page.getByRole("combobox", { name: "Destination", exact: true }).click();
-    await page.getByRole("option", { name: "osc-1 Gate", exact: true }).click();
+    await page.getByRole("option", { name: "osc-1 gate", exact: true }).click();
     await page.getByRole("button", { name: "Add Patch", exact: true }).click();
     await gateCable.waitFor();
   };

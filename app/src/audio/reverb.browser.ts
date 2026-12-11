@@ -18,7 +18,8 @@ function distance(first: Float32Array, second: Float32Array) {
 
 function makeGraph(settings: Partial<Settings> = {}, duration = 2.5) {
   const context = new OfflineAudioContext(2, frame(duration), rate);
-  const graph = createReverb(context, { ...REVERB_DEFAULTS, ...settings });
+  // Audition a longer, brighter response than the dry factory setting.
+  const graph = createReverb(context, { ...REVERB_DEFAULTS, decay: 1.5, tone: 0.5, ...settings });
   graph.output.connect(context.destination);
   return { context, graph };
 }

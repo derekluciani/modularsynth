@@ -18,6 +18,11 @@
 - Check for local changes before switching branches, editing, or verifying. If local changes would be disturbed or affect the work or its verification, stop and ask. Do not automatically stash or discard local changes.
 - Run the coder and independent reviewer sequentially in the same primary checkout. Leave the issue branch and exact committed head in place for review; the reviewer must not switch branches.
 
+## Rack and patch menus
+
+- Put reusable rack cards in `ModuleRow`. Size cards from the available container width rather than control readouts. Keep rack and keyboard order, fit at least two cards on each occupied line (e.g. split five cards into 3 + 2), and cap each card at half the main content width. Keep Reverb immediately after Delay, Ring Mod immediately after Envelope, and Amp and Speaker together in their own row. Spectrum Analyzer and Sequencer remain full-width panels outside `ModuleRow`.
+- In the Source and Destination menus, use lowercase option and selected labels. Use short module names for single-output sources (`reverb`, `ring`); keep human-readable port names where they distinguish routes, including Sequencer and Envelope. Use `ring` in both menus. These display labels do not rename rack cards, MIDI targets, or serialized wire IDs.
+
 ## Tech Stack
 
 - **Frontend:** Vite+, React

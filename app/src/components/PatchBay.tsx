@@ -73,6 +73,11 @@ const destinationPortLabel = (id: string, port: string) => {
   return port;
 };
 
+function menuLabel({ id, name = id, port }: { id: string; name?: string; port?: string }) {
+  const label = id === RING_MOD_ID ? "ring" : name;
+  return (port ? `${label} ${port}` : label).toLowerCase();
+}
+
 export function PatchBay({
   open,
   triggerRef,
@@ -116,7 +121,14 @@ export function PatchBay({
         : mod.envelopeOutput
           ? [ADSR_ENVELOPE_OUT]
           : Object.keys(mod.outputs);
-    return names.map((node) => ({ id: mod.id, node, label: sourceLabel(mod.id, node) }));
+    return names.map((node) => ({
+      id: mod.id,
+      node,
+      label: menuLabel({
+        id: mod.id,
+        name: mod.id === REVERB_ID ? REVERB_NAME : sourceLabel(mod.id, node),
+      }),
+    }));
   });
 
   const canSelectDestination = (source: string, destId: string, destInputName: string) => {
@@ -149,10 +161,14 @@ export function PatchBay({
         id: modId,
         input: inputName,
         // Keep the short legacy labels for existing single-input modules.
-        label:
-          audioInputs.length === 1 && modId !== REVERB_ID
-            ? destinationName(modId, inputName)
-            : `${destinationName(modId, inputName)} ${destinationPortLabel(modId, inputName)}`,
+        label: menuLabel({
+          id: modId,
+          name: destinationName(modId, inputName),
+          port:
+            audioInputs.length === 1 && modId !== REVERB_ID
+              ? undefined
+              : destinationPortLabel(modId, inputName),
+        }),
       }));
     })
     .filter(({ id, input }) => canSelectDestination(selectedSourceId, id, input));
@@ -173,7 +189,7 @@ export function PatchBay({
       ].map(([input, label]) => ({
         id: modId,
         input,
-        label: `${destinationName(modId, input)} ${label}`,
+        label: menuLabel({ id: modId, name: destinationName(modId, input), port: label }),
       }));
     })
     .filter(({ id, input }) => canSelectDestination(selectedSourceId, id, input));

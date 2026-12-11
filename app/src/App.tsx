@@ -40,13 +40,12 @@ function subscribeToAppCoverage(notify: () => void) {
 }
 
 function ModuleRow({ children }: { children: ReactNode }) {
-  // Base wrapping and growth on available space, not on changing control readouts.
-  return <div className="flex flex-wrap gap-2 *:min-w-0 *:flex-[1_1_10.5rem]">{children}</div>;
+  return <div data-slot="module-row">{children}</div>;
 }
 
 const Synth = () => {
   return (
-    <div className="space-y-2">
+    <div className="synth-rack space-y-2">
       <SpectrumAnalyzer />
       <Sequencer />
       <ModuleRow>
@@ -61,13 +60,15 @@ const Synth = () => {
         <Delay id="delay" name="Delay" />
         <Reverb />
         <Random name="Random" />
-        <RingMod />
       </ModuleRow>
       <ModuleRow>
         <LFO id="lfo-1" name="LFO 1" />
         <LFO id="lfo-2" name="LFO 2" />
         <LFO id="lfo-3" name="LFO 3" />
         <Adsr />
+        <RingMod />
+      </ModuleRow>
+      <ModuleRow>
         <Amp id="amp" name="Amp" />
         <AudioOut id="speaker" />
       </ModuleRow>

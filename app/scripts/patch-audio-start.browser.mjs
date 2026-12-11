@@ -27,6 +27,11 @@ const adsr = {
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const cable = (page, route) => button(page, `Remove cable from ${route}`);
 const play = (page) => button(page.getByRole("region", { name: "Sequencer" }), "Play");
+const startAudio = (page) => button(page, "Start Audio");
+async function checkNoPlaybackStatus(page) {
+  await startAudio(page).waitFor({ state: "detached" });
+  assert.equal(await page.getByText("Audio running", { exact: true }).count(), 0);
+}
 async function load(page, name) {
   await button(page, "Load").click();
   await page.getByRole("menuitem", { name, exact: true }).click();
@@ -166,6 +171,9 @@ async function withFreshPage(browser, test, { savedPreset, randomWorklet } = {})
             states,
             activated: navigator.userActivation.hasBeenActive,
             ready: Boolean(document.querySelector('input[type="file"]')),
+            startEnabled: [...document.querySelectorAll("button")].some(
+              (button) => button.textContent === "Start Audio" && !button.disabled,
+            ),
             bpm: document.querySelector('.sequencer input[type="number"]')?.value,
           };
         };
@@ -201,8 +209,9 @@ async function withFreshPage(browser, test, { savedPreset, randomWorklet } = {})
       );
     }
     await expectSilent(false, "A fresh graph must not start itself");
-    const audible = () =>
-      until(
+    assert(initial.startEnabled, `Start Audio must be actionable in ${initialState}`);
+    async function audible() {
+      const sample = await until(
         (sample) =>
           sample.state === "running" &&
           sample.time > initial.time &&
@@ -211,6 +220,9 @@ async function withFreshPage(browser, test, { savedPreset, randomWorklet } = {})
           sample.bars,
         "Speaker is not playing or the spectrum is flat",
       );
+      await checkNoPlaybackStatus(page);
+      return sample;
+    }
     const runningSilent = (message) =>
       until(
         (sample) =>
@@ -249,7 +261,6 @@ for (const policy of policies) {
       await basicItem.click();
       const { peak, fftPeak, resumes } = await audible();
       assert.equal(resumes, 1, "Selecting Basic Patch must enable audio without Start Audio");
-      assert(await button(page, "Audio running").isDisabled());
       await checkCables(
         page,
         "osc-1 to filter-1 input",
@@ -462,7 +473,7 @@ for (const policy of policies) {
       await until((sample) => sample.bpm === "97", "Import did not restore the sequencer");
       await checkSequencerCables(page);
       await expectSilent(true, "Import must be silent with activation");
-      await button(page, "Start Audio").click();
+      await startAudio(page).click();
       assert.equal((await audible()).resumes, 1, "Speaker Start Audio must explicitly start audio");
       assert(await play(page).isVisible(), "Start Audio must not start the sequencer");
     });

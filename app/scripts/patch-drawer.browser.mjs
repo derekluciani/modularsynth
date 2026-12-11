@@ -124,16 +124,39 @@ try {
   const add = button(drawer(page), "Add Patch");
   await source.press("Space");
   await page.getByRole("listbox").waitFor();
+  const sources = await page.getByRole("option").allTextContents();
+  assert.deepEqual(
+    sources,
+    sources.map((label) => label.toLowerCase()),
+  );
+  for (const label of [
+    "reverb",
+    "ring",
+    "envelope → envelope out",
+    "sequencer → oscillator 1 gate",
+  ])
+    assert(sources.includes(label));
   await page.keyboard.press("Escape");
   await focused(page, source);
   assert(await drawer(page).isVisible());
 
-  await select(page, "Source", "Sequencer → Gate");
-  await select(page, "Destination", "osc-1 Gate");
+  await select(page, "Source", "reverb");
+  assert.equal(await source.textContent(), "reverb");
+  await select(page, "Source", "ring");
+  assert.equal(await source.textContent(), "ring");
+  await destination.click();
+  const destinations = await page.getByRole("option").allTextContents();
+  assert.deepEqual(
+    destinations,
+    destinations.map((label) => label.toLowerCase()),
+  );
+  await page.keyboard.press("Escape");
+  await select(page, "Source", "sequencer → gate");
+  await select(page, "Destination", "osc-1 gate");
   await select(page, "Source", "osc-1");
   assert.equal(await destination.textContent(), "Select...", "clear an incompatible destination");
-  await select(page, "Source", "Sequencer → Gate");
-  await select(page, "Destination", "osc-1 Gate");
+  await select(page, "Source", "sequencer → gate");
+  await select(page, "Destination", "osc-1 gate");
   const scrollBeforeClose = await page.evaluate(() => window.scrollY);
   await close(page).click();
   await focused(page, trigger(page));
@@ -145,19 +168,19 @@ try {
   );
   await page.evaluate(() => window.scrollTo(0, 0));
   await trigger(page).press("Enter");
-  assert.equal(await source.textContent(), "Sequencer → Gate");
-  assert.equal(await destination.textContent(), "osc-1 Gate");
+  assert.equal(await source.textContent(), "sequencer → gate");
+  assert.equal(await destination.textContent(), "osc-1 gate");
   await add.click();
   const remove = button(drawer(page), "Remove cable from Sequencer → Gate to osc-1 gate");
   const steps = sequencer.getByRole("group", { name: "Oscillator 1 steps" });
   await steps.waitFor();
   assert.equal(await source.textContent(), "Select...");
   assert.equal(await destination.textContent(), "Select...");
-  await select(page, "Source", "Sequencer → Gate");
-  await select(page, "Destination", "osc-1 Gate");
+  await select(page, "Source", "sequencer → gate");
+  await select(page, "Destination", "osc-1 gate");
   await add.click();
-  assert.equal(await source.textContent(), "Sequencer → Gate", "duplicate add keeps the draft");
-  assert.equal(await destination.textContent(), "osc-1 Gate");
+  assert.equal(await source.textContent(), "sequencer → gate", "duplicate add keeps the draft");
+  assert.equal(await destination.textContent(), "osc-1 gate");
   assert.equal(await remove.count(), 1);
   await remove.click();
   await steps.waitFor({ state: "hidden" });

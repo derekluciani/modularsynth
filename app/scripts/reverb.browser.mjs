@@ -112,7 +112,8 @@ try {
   };
 
   await style.waitFor();
-  const defaults = ["1.5 s", "25%", "0 ms", "50%"];
+  const defaults = ["0.1 s", "0%", "0 ms", "0%"];
+  const defaultSettings = { style: "Room", decay: 0.1, mix: 0, preDelay: 0, tone: 0 };
   assert.equal(await style.innerText(), "Room");
   assert.deepEqual(await values(), defaults);
   for (const width of [1440, 850, 375]) {
@@ -133,8 +134,8 @@ try {
       [...ordered].sort((a, b) => a.top - b.top || a.left - b.left),
       ordered,
     );
-    if (width === 850)
-      assert(ordered[1].top > ordered[0].top, "850px should wrap Reverb below Delay");
+    if (width === 375)
+      assert(ordered[1].top > ordered[0].top, "375px should wrap Reverb below Delay");
     for (const label of ["Style", ...labels])
       assert(await card.getByText(label, { exact: true }).isVisible());
   }
@@ -151,7 +152,6 @@ try {
     ),
   );
   const maxText = ["8.0 s", "100%", "200 ms", "100%"];
-  const minText = ["0.1 s", "0%", "0 ms", "0%"];
   for (const [index, slider] of sliders.entries()) {
     await page.keyboard.press("Tab");
     assert(
@@ -160,7 +160,7 @@ try {
       ),
     );
     await page.keyboard.press("Home");
-    assert.equal(await slider.getAttribute("aria-valuetext"), minText[index]);
+    assert.equal(await slider.getAttribute("aria-valuetext"), defaults[index]);
     await page.keyboard.press("End");
     assert.equal(await slider.getAttribute("aria-valuetext"), maxText[index]);
     await page.keyboard.press("ArrowLeft");
@@ -186,19 +186,23 @@ try {
     ["suspended", 0, 0],
     "Reverb settings edits must not enable audio",
   );
+  assert(await button("Start Audio").isEnabled());
   await load("Basic Patch + ADSR");
+  await button("Start Audio").waitFor({ state: "detached" });
+  assert.equal(await page.getByText("Audio running", { exact: true }).count(), 0);
   await openDrawer();
   await cable("amp", "speaker input").click();
   assert.deepEqual(await values(), defaults);
   assert.equal(await style.innerText(), "Room");
   await choose("Source", "amp");
   await field("Destination").click();
-  assert.deepEqual(await page.getByRole("option", { name: /^Reverb / }).allTextContents(), [
-    "Reverb Audio In",
+  assert.deepEqual(await page.getByRole("option", { name: /^reverb\b/i }).allTextContents(), [
+    "reverb audio in",
   ]);
-  await option("Reverb Audio In").click();
+  await option("reverb audio in").click();
+  assert.equal(await field("Destination").textContent(), "reverb audio in");
   await button("Add Patch").click();
-  await add("Reverb → Audio Out", "speaker");
+  await add("reverb", "speaker");
   await closeDrawer();
 
   await button("MIDI").click();
@@ -224,7 +228,7 @@ try {
     await send(20 + index, 127);
     assert.equal(await slider.getAttribute("aria-valuetext"), defaults[index]);
     await send(20 + index, 0);
-    assert.equal(await slider.getAttribute("aria-valuetext"), minText[index]);
+    assert.equal(await slider.getAttribute("aria-valuetext"), defaults[index]);
     await send(20 + index, 64);
   }
   const pickedUp = ["4.1 s", "50%", "101 ms", "50%"];
@@ -280,9 +284,11 @@ try {
   await openDrawer();
   await cable("amp", "speaker input").waitFor();
   await closeDrawer();
-  const basic = JSON.parse(
-    await readFile(new URL("../src/data/presets/Basic Patch.json", import.meta.url), "utf8"),
-  );
+  const readPreset = async (name) =>
+    JSON.parse(
+      await readFile(new URL(`../src/data/presets/${name}.json`, import.meta.url), "utf8"),
+    );
+  const basic = await readPreset("Basic Patch");
   assert.deepEqual((await exportPatch()).connections, basic.connections);
   assert.deepEqual(await values(), defaults);
   await load("Reverb Test Patch");
@@ -307,11 +313,11 @@ try {
   });
   await sliders[0].and(page.locator('[aria-valuetext="8.0 s"]')).waitFor();
   await waitForRoute();
-  await checkExport({ style: "Room", decay: 8, mix: 0.25, preDelay: 0, tone: 0.5 });
+  await checkExport({ ...defaultSettings, decay: 8 });
   await importPatch(patchWith({ tone: 0.3 }));
   await sliders[3].and(page.locator('[aria-valuetext="30%"]')).waitFor();
   await waitForRoute();
-  await checkExport({ style: "Room", decay: 1.5, mix: 0.25, preDelay: 0, tone: 0.3 });
+  await checkExport({ ...defaultSettings, tone: 0.3 });
   await importPatch(exported);
   await style.filter({ hasText: "Plate" }).waitFor();
   await waitForRoute();
@@ -356,6 +362,50 @@ try {
   assert.equal(await page.evaluate(() => window.reverbTest.responses().length), 2);
   console.log(
     "PASS rapid live edits settle to the latest Style/Decay using two reusable convolvers",
+  );
+
+  await importPatch(basic);
+  await style.filter({ hasText: "Room" }).waitFor();
+  assert.deepEqual(await values(), defaults, "Legacy import must reset all Reverb settings");
+  assert.deepEqual((await exportPatch()).connections, basic.connections);
+
+  const factoryPresets = await page.evaluate(async () => {
+    const { defaultPresets } = await import("/src/data/presets/index.ts");
+    return defaultPresets.map(({ name, modules }) => [name, modules.reverb]);
+  });
+  await button("Load").click();
+  assert.deepEqual(
+    (await page.getByRole("menuitem").allTextContents()).slice(0, -2),
+    factoryPresets.map(([name]) => name),
+  );
+  await page.keyboard.press("Escape");
+  for (const [name, catalogSettings] of factoryPresets) {
+    assert.deepEqual(catalogSettings, defaultSettings, `${name}: explicit catalog settings`);
+    const routes =
+      name === "Basic Patch + ADSR"
+        ? [
+            ...basic.connections,
+            { sourceId: "adsr", sourceNode: "envelopeOut", destId: "amp", destInput: "envelopeIn" },
+          ]
+        : (await readPreset(name)).connections;
+    await choose("Reverb Style", "Hall");
+    for (const slider of sliders) await slider.press("End");
+    await load(name);
+    await style.filter({ hasText: "Room" }).waitFor();
+    await openDrawer();
+    await page.waitForFunction(
+      (count) =>
+        document.querySelectorAll('button[aria-label^="Remove cable from "]').length === count,
+      routes.length,
+    );
+    await closeDrawer();
+    assert.deepEqual(await values(), defaults, `${name}: loaded slider minima`);
+    const patch = await exportPatch();
+    assert.deepEqual(patch.modules.reverb, defaultSettings, `${name}: loaded Reverb settings`);
+    assert.deepEqual(patch.connections, routes, `${name}: existing routes`);
+  }
+  console.log(
+    `PASS all ${factoryPresets.length} factory presets specify and load Reverb minima with unchanged routes`,
   );
 
   const { maxJump } = await page.evaluate(async () =>
