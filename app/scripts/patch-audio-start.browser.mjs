@@ -1,10 +1,11 @@
-// Run against the Vite dev server with Playwright Chromium installed (see README).
+// Run against the production preview with Playwright Chromium or WebKit (see README).
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 
-const [playwright, url = "http://127.0.0.1:5173/"] = process.argv.slice(2);
-const { chromium } = await import(playwright ?? "playwright");
+const [playwright, url = "http://127.0.0.1:4173/", engine = "chromium"] = process.argv.slice(2);
+assert(engine === "chromium" || engine === "webkit", "Choose chromium or webkit");
+const { [engine]: browserType } = await import(playwright ?? "playwright");
 const melody = await readFile(
   new URL("../src/data/presets/Melody + Drone.json", import.meta.url),
   "utf8",
@@ -28,10 +29,13 @@ async function checkSequencerCables(page) {
 async function withFreshPage(browser, test) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   page.setDefaultTimeout(6000);
-  const cdp = await page.context().newCDPSession(page);
+  const cdp = engine === "chromium" ? await page.context().newCDPSession(page) : null;
+  const initialState = cdp ? "suspended" : "interrupted";
+  let webkitSample;
   // Playwright's page.evaluate can grant user activation. Use CDP without it
   // to observe the context and to exercise a file change before any gesture.
   async function evaluate(expression) {
+    assert(cdp);
     const result = await cdp.send("Runtime.evaluate", {
       expression,
       returnByValue: true,
@@ -40,7 +44,7 @@ async function withFreshPage(browser, test) {
     assert(!result.exceptionDetails, result.exceptionDetails?.exception?.description);
     return result.result.value;
   }
-  const snapshot = () => evaluate("window.patchAudioProbe()");
+  const snapshot = () => (cdp ? evaluate("window.patchAudioProbe()") : webkitSample);
   async function until(predicate, message) {
     const deadline = Date.now() + 6000;
     let sample;
@@ -52,7 +56,16 @@ async function withFreshPage(browser, test) {
     assert.fail(`${message}: ${JSON.stringify(sample)}`);
   }
   try {
-    await page.addInitScript(() => {
+    // WebKit has no CDP. Read samples pushed from the page without evaluating with a gesture.
+    if (!cdp) {
+      page.on("console", (message) => {
+        const prefix = "patch-audio-sample:";
+        const text = message.text();
+        if (text.startsWith(prefix)) webkitSample = JSON.parse(text.slice(prefix.length));
+      });
+    }
+    await page.addInitScript((pushSamples) => {
+      if (window !== window.top) return;
       const Context = window.AudioContext;
       let master;
       let resumes = 0;
@@ -77,10 +90,19 @@ async function withFreshPage(browser, test) {
         if (!master || master.context.state === "closed") return null;
         const data = new Float32Array(master.fftSize);
         master.getFloatTimeDomainData(data);
+        const spectrum = new Uint8Array(master.frequencyBinCount);
+        master.getByteFrequencyData(spectrum);
+        const canvas = document.querySelector("canvas");
+        // A flat spectrum is a solid background; bars add color to this row of pixels.
+        const row = canvas
+          ?.getContext("2d")
+          ?.getImageData(0, canvas.height - 4, canvas.width, 1).data;
         return {
           state: master.context.state,
           time: master.context.currentTime,
           peak: Math.max(...data.map(Math.abs)),
+          fftPeak: Math.max(...spectrum),
+          bars: row?.some((channel, i) => channel !== row[i % 4]) ?? false,
           resumes,
           states,
           activated: navigator.userActivation.hasBeenActive,
@@ -88,35 +110,75 @@ async function withFreshPage(browser, test) {
           bpm: document.querySelector('.sequencer input[type="number"]')?.value,
         };
       };
-    });
+      if (pushSamples) {
+        setInterval(
+          () => console.debug(`patch-audio-sample:${JSON.stringify(window.patchAudioProbe())}`),
+          50,
+        );
+      }
+    }, !cdp);
     await page.goto(url);
     const initial = await until((sample) => sample.ready, "App not ready");
     assert.equal(initial.activated, false, "The fresh page must not have a gesture");
-    async function expectSilent(activated, message) {
+    if (!cdp) assert.equal(initial.time, 0, "The interrupted audio clock must not have started");
+    async function expectSilent(active, message) {
       // Observe at least one audio buffer after cable restoration.
       await delay(100);
-      const { state, time, peak, resumes, activated: hasBeenActive } = await snapshot();
+      const { state, time, peak, fftPeak, bars, resumes, activated } = await snapshot();
       assert.deepEqual(
-        { state, time, peak, resumes, hasBeenActive },
-        { state: "suspended", time: initial.time, peak: 0, resumes: 0, hasBeenActive: activated },
+        { state, time, peak, fftPeak, bars, resumes, activated },
+        {
+          state: initialState,
+          time: initial.time,
+          peak: 0,
+          fftPeak: 0,
+          bars: false,
+          resumes: 0,
+          activated: active,
+        },
         message,
       );
     }
     await expectSilent(false, "A fresh graph must not start itself");
     const audible = () =>
       until(
-        (sample) => sample.state === "running" && sample.peak > 0.001,
-        "Speaker is not playing",
+        (sample) =>
+          sample.state === "running" &&
+          sample.time > initial.time &&
+          sample.peak > 0.001 &&
+          sample.fftPeak > 0 &&
+          sample.bars,
+        "Speaker is not playing or the spectrum is flat",
       );
-    await test({ page, evaluate, until, expectSilent, audible });
+    await test({ page, evaluate: cdp ? evaluate : null, until, expectSilent, audible });
   } finally {
     await page.close();
   }
 }
 
-for (const policy of ["document-user-activation-required", "no-user-gesture-required"]) {
-  const browser = await chromium.launch({ args: [`--autoplay-policy=${policy}`] });
+const policies =
+  engine === "chromium"
+    ? ["document-user-activation-required", "no-user-gesture-required"]
+    : [null];
+for (const policy of policies) {
+  const browser = await browserType.launch(policy ? { args: [`--autoplay-policy=${policy}`] } : {});
   try {
+    await withFreshPage(browser, async ({ page, expectSilent, audible }) => {
+      await load(page, "Basic Patch");
+      await button(page, "Connect modules").click();
+      await cable(page, "amp to speaker input").waitFor();
+      await button(page, "Close Connect modules").click();
+      await expectSilent(true, "Loading Basic Patch must leave the speaker and spectrum silent");
+      const start = button(page, "Start Audio");
+      assert(await start.isEnabled(), "Start Audio must be enabled before explicit playback");
+      await start.click();
+      assert.equal((await audible()).resumes, 1, "Start Audio must explicitly start Basic Patch");
+      assert(
+        await button(page, "Audio running").isDisabled(),
+        "Cannot start audio again while running",
+      );
+    });
+
     await withFreshPage(browser, async ({ page, expectSilent, audible }) => {
       await load(page, "Melody + Drone");
       await checkSequencerCables(page);
@@ -141,18 +203,22 @@ for (const policy of ["document-user-activation-required", "no-user-gesture-requ
     });
 
     await withFreshPage(browser, async ({ page, evaluate, until, expectSilent, audible }) => {
-      await evaluate(`(() => {
-        const input = document.querySelector('input[type="file"]');
-        const files = new DataTransfer();
-        files.items.add(new File([${JSON.stringify(melody)}], 'melody.json', { type: 'application/json' }));
-        input.files = files.files;
-        input.dispatchEvent(new Event('change', { bubbles: true }));
-      })()`);
-      await until((sample) => sample.bpm === "108", "Import did not restore the sequencer");
-      await expectSilent(false, "Import must be silent without a gesture");
-      await checkSequencerCables(page);
-      await expectSilent(true, "Activation after import must not start audio");
+      if (evaluate) {
+        await evaluate(`(() => {
+          const input = document.querySelector('input[type="file"]');
+          const files = new DataTransfer();
+          files.items.add(new File([${JSON.stringify(melody)}], 'melody.json', { type: 'application/json' }));
+          input.files = files.files;
+          input.dispatchEvent(new Event('change', { bubbles: true }));
+        })()`);
+        await until((sample) => sample.bpm === "108", "Import did not restore the sequencer");
+        await expectSilent(false, "Import must be silent without a gesture");
+        await checkSequencerCables(page);
+        await expectSilent(true, "Activation after import must not start audio");
+      }
 
+      // Playwright's setInputFiles grants activation in WebKit, so only
+      // Chromium has the separate no-gesture import above.
       const patch = JSON.parse(melody);
       patch.modules.sequencer.bpm = 97;
       await page.locator('input[type="file"]').setInputFiles({
@@ -160,8 +226,9 @@ for (const policy of ["document-user-activation-required", "no-user-gesture-requ
         mimeType: "application/json",
         buffer: Buffer.from(JSON.stringify(patch)),
       });
-      await until((sample) => sample.bpm === "97", "Second import did not restore the sequencer");
-      await expectSilent(true, "Import must still be silent after a gesture");
+      await until((sample) => sample.bpm === "97", "Import did not restore the sequencer");
+      await checkSequencerCables(page);
+      await expectSilent(true, "Import must be silent with activation");
       await button(page, "Start Audio").click();
       assert.equal((await audible()).resumes, 1, "Speaker Start Audio must explicitly start audio");
       assert(await play(page).isVisible(), "Start Audio must not start the sequencer");
@@ -179,7 +246,7 @@ for (const policy of ["document-user-activation-required", "no-user-gesture-requ
       await page.keyboard.up("Space");
     });
     console.log(
-      `PASS ${policy}: silent sequenced loads and imports, explicit Play/Start Audio/Hold Gate, and running load`,
+      `PASS ${policy ?? "WebKit interrupted startup"}: silent loads/imports, explicit Play/Start Audio/Hold Gate with speaker output and spectrum bars, and running load`,
     );
   } finally {
     await browser.close();

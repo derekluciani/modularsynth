@@ -107,13 +107,14 @@ The script checks responsive layout, nonmodal interaction, focus and Escape orde
 
 ## Patch audio startup regression (#66)
 
-With the dev server running and Playwright's Chromium installed, run from `app/`:
+From `app/`, build the app and serve it with `vp run build` and `vp run preview`. In another terminal, with Playwright's Chromium and WebKit installed, run against the preview URL:
 
 ```sh
-node scripts/patch-audio-start.browser.mjs /path/to/playwright/index.mjs http://127.0.0.1:5173/
+node scripts/patch-audio-start.browser.mjs /path/to/playwright/index.mjs http://127.0.0.1:4173/ chromium
+node scripts/patch-audio-start.browser.mjs /path/to/playwright/index.mjs http://127.0.0.1:4173/ webkit
 ```
 
-The regression checks that preset loads and file imports stay silent before explicit playback under both strict and permissive autoplay policies, and that loading a patch does not suspend audio that is already running.
+The regression checks that preset loads and file imports stay silent in Chromium under strict and permissive autoplay policies and in WebKit with a real `interrupted` context. It verifies speaker output and spectrum bars after explicit Start Audio, Play, or Hold Gate, and checks that loading a patch does not suspend running audio.
 
 ## Sequencer audio regression (#39)
 

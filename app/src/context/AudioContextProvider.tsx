@@ -157,7 +157,8 @@ export const AudioContextProvider: React.FC<AudioContextProviderProps> = ({ chil
   }, [patchConnections]);
 
   const resumeContext = useCallback(async () => {
-    if (audioCtx && audioCtx.state === "suspended") {
+    // WebKit can report interrupted before the first explicit playback gesture.
+    if (audioCtx && (audioCtx.state === "suspended" || audioCtx.state === "interrupted")) {
       await audioCtx.resume();
     }
   }, [audioCtx]);

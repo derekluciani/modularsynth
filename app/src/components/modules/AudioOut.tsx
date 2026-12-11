@@ -263,7 +263,7 @@ export const AudioOut: React.FC<AudioOutProps> = ({ id }) => {
         <Button
           variant="outline"
           size="sm"
-          disabled={audioState !== "suspended"}
+          disabled={audioState !== "suspended" && audioState !== "interrupted"}
           onClick={() => {
             void resumeContext().catch((error) => console.error("Failed to resume audio:", error));
           }}
