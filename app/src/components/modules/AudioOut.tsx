@@ -26,7 +26,7 @@ const volumeScale = linearSlider({ min: -60, max: 0, step: 0.5 });
 const panScale = linearSlider({ min: -1, max: 1, step: 0.1 });
 
 export const AudioOut: React.FC<AudioOutProps> = ({ id }) => {
-  const { audioCtx, analyserNode } = useAudioContext();
+  const { audioCtx, speakerOutput } = useAudioContext();
   const defaultValues =
     (DEFAULT_PATCH.modules[id as keyof typeof DEFAULT_PATCH.modules] as unknown as AudioOutState) ||
     {};
@@ -53,7 +53,10 @@ export const AudioOut: React.FC<AudioOutProps> = ({ id }) => {
     { moduleId: id, moduleName: "Audio Out", parameterId: "pan", label: "Pan", scale: panScale },
     defaultValues.pan ?? 0,
   );
-  const [isMuted, setIsMuted] = useState(defaultValues.isMuted ?? false);
+  const [muteMode, setMuteMode] = useState<"audible" | "live-muted" | "patch-muted">(
+    defaultValues.isMuted ? "patch-muted" : "audible",
+  );
+  const isMuted = muteMode !== "audible";
 
   // State for showing the speaker play/pause explanation tooltip
   const [showSpeakerTooltip, setShowSpeakerTooltip] = useState(false);
@@ -89,47 +92,14 @@ export const AudioOut: React.FC<AudioOutProps> = ({ id }) => {
   const nodesRef = useRef<{ panner: StereoPannerNode; gain: GainNode } | null>(null);
 
   useEffect(() => {
-    if (!audioCtx) return;
+    if (!audioCtx || !speakerOutput) return;
 
-    // Create nodes
     const panner = audioCtx.createStereoPanner();
     const gain = audioCtx.createGain();
+    panner.connect(gain).connect(speakerOutput);
 
-    // Connect graph: Input -> Panner -> Gain -> Analyser -> Destination
-    panner.connect(gain);
-
-    if (analyserNode) {
-      gain.connect(analyserNode);
-    } else {
-      gain.connect(audioCtx.destination);
-    }
-
-    // Initial values
     panner.pan.value = pan;
-    gain.gain.value = dbToGain(volume);
-
-    // Connect graph: Input -> Panner -> Gain -> Destination
-    // Connect graph: Input -> Panner -> Gain -> Analyser (which goes to Destination)
-    // If we have access to the global analyser via context, we should use it.
-    // However, the analyser is on the context object, but we need to access it here.
-    // We can get it from useAudioContext().
-
-    // We need to access the analyserNode from the hook, but it might not be in the destructured vars yet.
-    // Let's update the destructuring first.
-
-    // Wait, I can't update the destructuring here. I need to do it in a separate edit or assume I'll do it.
-    // Actually, I should have updated the destructuring first.
-    // But I can access it via audioCtx if I had attached it, but I didn't.
-    // I added it to the context VALUE.
-
-    // So I need to update the component to get 'analyserNode' from useAudioContext.
-
-    // This tool call is for the connection logic. I will assume 'analyserNode' is available in scope
-    // and I will update the destructuring in the next step or I should have done it in one go.
-    // I'll do the destructuring update first in a separate tool call to be safe, or just do a multi-replace.
-
-    // Let's use multi-replace for AudioOut.tsx to do both.
-    // Aborting this single replace to use multi-replace.
+    gain.gain.value = isMuted ? 0 : dbToGain(volume);
 
     nodesRef.current = { panner, gain };
     setNodes({ panner, gain });
@@ -144,7 +114,7 @@ export const AudioOut: React.FC<AudioOutProps> = ({ id }) => {
       }
     };
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [audioCtx]);
+  }, [audioCtx, speakerOutput]);
 
   // Handle updates
   useEffect(() => {
@@ -154,11 +124,13 @@ export const AudioOut: React.FC<AudioOutProps> = ({ id }) => {
   }, [pan, audioCtx, nodes]);
 
   useEffect(() => {
-    if (nodes && audioCtx) {
-      const targetVol = isMuted ? 0 : dbToGain(volume);
+    // Restored mutes are already exact. A new ramp at the same audio time can
+    // fade out from the previous level on WebKit instead of starting silent.
+    if (nodes && audioCtx && muteMode !== "patch-muted") {
+      const targetVol = muteMode === "live-muted" ? 0 : dbToGain(volume);
       nodes.gain.gain.setTargetAtTime(targetVol, audioCtx.currentTime, 0.01);
     }
-  }, [volume, isMuted, audioCtx, nodes]);
+  }, [volume, muteMode, audioCtx, nodes]);
 
   // Refs for state access in moduleDef
   const volumeRef = useRef(volume);
@@ -195,11 +167,19 @@ export const AudioOut: React.FC<AudioOutProps> = ({ id }) => {
               isMuted: isMutedRef.current,
             }),
             setState: (state: Record<string, unknown>) => {
-              const s = state as unknown as AudioOutState;
-              if (typeof s.volume === "number" && Number.isFinite(s.volume))
-                setVolumeFromPatch(s.volume);
-              if (typeof s.pan === "number" && Number.isFinite(s.pan)) setPanFromPatch(s.pan);
-              if (s.isMuted !== undefined) setIsMuted(s.isMuted);
+              const { volume, pan, isMuted } = state;
+              if (typeof volume === "number" && Number.isFinite(volume)) setVolumeFromPatch(volume);
+              if (typeof pan === "number" && Number.isFinite(pan)) setPanFromPatch(pan);
+              if (typeof isMuted === "boolean") {
+                // A restored mute must already be silent when its cables reconnect.
+                // The normal gain effect still smooths live volume and mute edits.
+                if (isMuted) {
+                  const now = nodes.gain.context.currentTime;
+                  nodes.gain.gain.cancelScheduledValues(0);
+                  nodes.gain.gain.setValueAtTime(0, now);
+                }
+                setMuteMode(isMuted ? "patch-muted" : "audible");
+              }
             },
           }
         : null,
@@ -220,7 +200,7 @@ export const AudioOut: React.FC<AudioOutProps> = ({ id }) => {
               size="icon-lg"
               className={`${isMuted ? "text-red-500" : "text-green-500"}`}
               onClick={() => {
-                setIsMuted(!isMuted);
+                setMuteMode(isMuted ? "audible" : "live-muted");
                 dismissSpeakerTooltip();
               }}
             >
@@ -247,9 +227,11 @@ export const AudioOut: React.FC<AudioOutProps> = ({ id }) => {
       <CardContent className="space-y-6 pt-4">
         {/* Volume */}
         <div className="space-y-2">
-          <div className="flex justify-between text-xs text-zinc-400">
-            <Label>Master Volume</Label>
-            <span>{volume} dB</span>
+          <div className="flex items-center justify-between gap-1 text-xs text-zinc-400">
+            <Label className="wrap-anywhere">Master Volume</Label>
+            <span className="min-w-[7ch] shrink-0 text-right whitespace-nowrap tabular-nums">
+              {volume} dB
+            </span>
           </div>
           <Slider {...volumeSlider} className="[&_.absolute]:bg-speaker" />
         </div>

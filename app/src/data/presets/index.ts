@@ -6,6 +6,7 @@ import mindScan from "./Mind Scan.json";
 import onTheRun from "./On The Run.json";
 import melodyAndDrone from "./Melody + Drone.json";
 import { ADSR_ENVELOPE_OUT, ADSR_ID, AMP_ENVELOPE_IN, parseAdsrSettings } from "../../audio/adsr";
+import { REVERB_DEFAULTS, REVERB_ID } from "../../audio/reverb";
 import type { Patch } from "../../audio/types";
 
 const basicPatchWithAdsr: Patch = {
@@ -30,4 +31,7 @@ export const defaultPresets: readonly Patch[] = [
   drive,
   onTheRun,
   melodyAndDrone,
-];
+].map((preset) => ({
+  ...preset,
+  modules: { ...preset.modules, [REVERB_ID]: { ...REVERB_DEFAULTS } },
+}));

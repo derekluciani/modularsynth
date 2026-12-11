@@ -17,6 +17,7 @@ import {
 } from "../audio/adsr";
 import { SEQUENCER_ID } from "../audio/sequencerPattern";
 import { RING_MOD_ID, RING_MOD_INPUTS, RING_MOD_NAME } from "../audio/ringMod";
+import { REVERB_ID, REVERB_INPUT, REVERB_NAME } from "../audio/reverb";
 import { DrawerClose, DrawerContent, DrawerTitle } from "./ui/drawer";
 import { PanelCloseButton } from "./ui/panel-close-button";
 import {
@@ -52,11 +53,13 @@ const sourceLabel = (id: string, port: string) => {
   if (id === SEQUENCER_ID)
     return `Sequencer → ${sequenceOutputs.find(([name]) => name === port)?.[1] ?? port}`;
   if (id === RING_MOD_ID) return `${RING_MOD_NAME} → Audio Out`;
+  if (id === REVERB_ID) return `${REVERB_NAME} → Audio Out`;
   if (id === ADSR_ID) return `${ADSR_NAME} → Envelope Out`;
   return id;
 };
 const destinationName = (id: string, port: string) => {
   if (id === RING_MOD_ID) return RING_MOD_NAME;
+  if (id === REVERB_ID) return REVERB_NAME;
   if (id === ADSR_ID) return ADSR_NAME;
   if (id === "amp" && port === AMP_ENVELOPE_IN) return "Amp";
   return id;
@@ -64,10 +67,16 @@ const destinationName = (id: string, port: string) => {
 const ringModInputs = new Map(Object.entries(RING_MOD_INPUTS));
 const destinationPortLabel = (id: string, port: string) => {
   if (id === RING_MOD_ID) return ringModInputs.get(port) ?? port;
+  if (id === REVERB_ID) return REVERB_INPUT;
   if (port === ADSR_GATE_IN) return "Gate In";
   if (port === AMP_ENVELOPE_IN) return "Envelope In";
   return port;
 };
+
+function menuLabel({ id, name = id, port }: { id: string; name?: string; port?: string }) {
+  const label = id === RING_MOD_ID ? "ring" : name;
+  return (port ? `${label} ${port}` : label).toLowerCase();
+}
 
 export function PatchBay({
   open,
@@ -112,7 +121,14 @@ export function PatchBay({
         : mod.envelopeOutput
           ? [ADSR_ENVELOPE_OUT]
           : Object.keys(mod.outputs);
-    return names.map((node) => ({ id: mod.id, node, label: sourceLabel(mod.id, node) }));
+    return names.map((node) => ({
+      id: mod.id,
+      node,
+      label: menuLabel({
+        id: mod.id,
+        name: mod.id === REVERB_ID ? REVERB_NAME : sourceLabel(mod.id, node),
+      }),
+    }));
   });
 
   const canSelectDestination = (source: string, destId: string, destInputName: string) => {
@@ -144,11 +160,15 @@ export function PatchBay({
       return audioInputs.map((inputName) => ({
         id: modId,
         input: inputName,
-        // If module has only one audio input, use just the module ID as label.
-        label:
-          audioInputs.length === 1
-            ? destinationName(modId, inputName)
-            : `${destinationName(modId, inputName)} ${destinationPortLabel(modId, inputName)}`,
+        // Keep the short legacy labels for existing single-input modules.
+        label: menuLabel({
+          id: modId,
+          name: destinationName(modId, inputName),
+          port:
+            audioInputs.length === 1 && modId !== REVERB_ID
+              ? undefined
+              : destinationPortLabel(modId, inputName),
+        }),
       }));
     })
     .filter(({ id, input }) => canSelectDestination(selectedSourceId, id, input));
@@ -169,7 +189,7 @@ export function PatchBay({
       ].map(([input, label]) => ({
         id: modId,
         input,
-        label: `${destinationName(modId, input)} ${label}`,
+        label: menuLabel({ id: modId, name: destinationName(modId, input), port: label }),
       }));
     })
     .filter(({ id, input }) => canSelectDestination(selectedSourceId, id, input));

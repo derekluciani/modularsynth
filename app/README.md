@@ -7,11 +7,13 @@ vp install
 vp run dev
 ```
 
-Open the local URL printed by the dev server. Press `Ctrl+C` to stop it.
+Open the local URL printed by the dev server. Choose a factory or saved preset from **Load** to enable audio. Selecting a preset does not start the Sequencer or bypass gates or mute settings. Importing a file does not enable audio; to play the imported patch, use **Play** on the Sequencer or **Hold Gate** on the Envelope. The **Speaker** button only mutes and unmutes output. Press `Ctrl+C` to stop the dev server.
+
+The **Connect modules** Source and Destination menus use lowercase labels. Single-output sources use short names such as `reverb` and `ring`; ports such as `sequencer → pitch` and `envelope → envelope out` retain descriptive names.
 
 ## Sequencer
 
-Choose **Load → Melody + Drone**, press **Play** on the Sequencer to hear the melody, then press **Stop** to hear the unpatched drone continue. In the Patch Bay, connect **Sequencer → Pitch** to an oscillator’s **Sequence Pitch** or **Sequencer → Gate** to its **Gate** to reveal that oscillator’s track. Pitch takes over manual tuning; Gate does not. Removing an oscillator’s last Sequencer cable clears its track.
+Choose **Load → Melody + Drone** to hear the drone, press **Play** on the Sequencer to add the melody, then press **Stop** to hear the drone continue. In the Patch Bay, connect `sequencer → pitch` to an oscillator’s `sequence pitch` or `sequencer → gate` to its `gate` to reveal that oscillator’s track. Pitch takes over manual tuning; Gate does not. Removing an oscillator’s last Sequencer cable clears its track.
 
 Tracks share BPM and transport but have separate step rates, loop lengths, and gate lengths. Click a step, select a note and octave or **Rest**, then choose **Save** to commit it. **Mute** silences the track without stopping it. **Solo** lets one track play on its own, even if it is muted. Patches save each track’s Mute setting, but never Solo or playback state.
 
@@ -21,8 +23,8 @@ Attack, Decay and Release default to 1 ms, and Sustain defaults to 0%. A patch t
 
 1. Set your speakers or headphones to a safe level, then choose **Load → Basic Patch + ADSR**. The audio path is still Oscillator 1 → Filter 1 → Amp → Audio Out, but it starts silent because **Envelope → Envelope Out** controls **Amp Envelope In**.
 2. Press and hold the door button (**Hold Gate**; use Space or Enter from the keyboard). Listen to the Attack and Decay as the sound reaches the Sustain level. Let go to hear the Release. Adjust the sliders and try again. **Output Gain** still sets the peak gain.
-3. Open **Connect modules**. Choose **Sequencer → Oscillator 1 Gate** as the source and the Envelope module’s **Gate In** (shown as **Envelope Gate In**) as the destination, then select **Add Patch**. Add notes to the Oscillator 1 track and press **Play**. You can also connect **Sequencer → Oscillator 2 Gate** to the same **Envelope Gate In** and program a second pattern. Overlapping track gates share one envelope: Release starts when the last eligible gate closes. Try Mute, Solo and Stop, or hold the manual gate while the sequencer runs.
-4. Do not patch **Sequencer → Gate** directly to the oscillator’s own **Gate**: that would silence the oscillator before you could hear the release tail. Add **Sequencer → Pitch** to **Sequence Pitch** if you want to sequence the oscillator’s tuning as well. Save or export the patch to keep the sliders, cables and patterns, not the sounding gate or playback.
+3. Open **Connect modules**. Choose `sequencer → oscillator 1 gate` as the source and `envelope gate in` as the destination, then select **Add Patch**. Add notes to the Oscillator 1 track and press **Play**. You can also connect `sequencer → oscillator 2 gate` to the same `envelope gate in` and program a second pattern. Overlapping track gates share one envelope: Release starts when the last eligible gate closes. Try Mute, Solo and Stop, or hold the manual gate while the sequencer runs.
+4. Do not patch `sequencer → gate` directly to the oscillator’s own `gate`: that would silence the oscillator before you could hear the release tail. Add `sequencer → pitch` to `sequence pitch` if you want to sequence the oscillator’s tuning as well. Save or export the patch to keep the sliders, cables and patterns, not the sounding gate or playback.
 
 With the dev server running and Playwright's Chromium installed, run from `app/` to check the UI, persistence and deterministic Web Audio timing:
 
@@ -44,7 +46,7 @@ node scripts/enum-modulation.browser.mjs /path/to/playwright/index.mjs http://lo
 
 ## Ring Mod
 
-In **Connect modules**, patch a signal to **Ring Mod Audio In** and route **Ring Mod → Audio Out** onward. **Mix** blends the dry signal with the product of the input and a bipolar sine. **Frequency** starts at 0.1 Hz and **Mix** starts at 0% wet. Patches that omit either setting use its default. The sine uses **Frequency** until a cable is connected to **Ring Mod Mod In**. Mod In sums its cables and takes over even if the patched signal is silent. Remove the last Mod In cable to unlock Frequency and return to the saved setting.
+In **Connect modules**, patch a signal to `ring audio in` and route `ring` onward. **Mix** blends the dry signal with the product of the input and a bipolar sine. **Frequency** starts at 0.1 Hz and **Mix** starts at 0% wet. Patches that omit either setting use its default. The sine uses **Frequency** until a cable is connected to `ring mod in`. Mod In sums its cables and takes over even if the patched signal is silent. Remove the last Mod In cable to unlock Frequency and return to the saved setting.
 
 With the dev server running and Playwright's Chromium installed, run from `app/`:
 
@@ -53,6 +55,22 @@ node scripts/ring-mod.browser.mjs /path/to/playwright/index.mjs http://127.0.0.1
 ```
 
 The regression checks the rack, patching, MIDI pickup, persistence, and legacy patches. It measures speaker output before and after explicitly resuming audio, and uses real `OfflineAudioContext` rendering to verify sidebands and smooth transitions, including a pause mid-fade.
+
+## Reverb
+
+Reverb starts in **Room** with **Decay** at 0.1 s, **Mix** at 0%, **Pre-delay** at 0 ms, and **Tone** at 0%. All factory presets use these settings and leave Reverb unpatched. Missing or invalid settings in saved patches use the defaults.
+
+1. Set your listening level low and load **Basic Patch + ADSR**. In **Connect modules**, remove the **amp → speaker** cable. Connect `amp` to `reverb audio in`, then `reverb` to `speaker`. Leave the Envelope connected to Amp so it shapes the voice _before_ Reverb.
+2. Raise **Mix**, **Decay**, and **Tone** from their defaults to audition the effect. Press and release **Hold Gate** for a short note; the tail should keep ringing after the envelope closes. Switch **Style** between Room (close reflections), Hall (a slower bloom), and Plate (a bright, dense tail) without moving the other controls. Switch styles during a note to check for a smooth transition.
+3. Try short and long **Decay**. **Pre-delay** shifts only the wet signal; **Tone** darkens or brightens it. At **Mix** 0% you should hear the unchanged dry voice; at 100% you should hear only the reverb. Save or export to keep the settings and cables, not the current tail or MIDI assignments.
+
+With the dev server running and Playwright's Chromium installed, run from `app/`:
+
+```sh
+node scripts/reverb.browser.mjs /path/to/playwright/index.mjs http://127.0.0.1:5173/
+```
+
+The regression checks keyboard controls, routing and real speaker output, MIDI pickup, patch persistence, and deterministic `OfflineAudioContext` rendering of the wet/dry paths and live transitions. Listening at a safe volume is still needed to audition the styles and transitions before merging.
 
 ## MIDI Learn
 
@@ -90,6 +108,28 @@ node scripts/patch-drawer.browser.mjs /path/to/playwright/index.mjs http://local
 ```
 
 The script checks responsive layout, nonmodal interaction, focus and Escape ordering, patching, and MIDI Learn state. Use the URL printed by the dev server.
+
+## Rack layout regression (#66)
+
+Rack cards wrap in order without single-card lines and never exceed half the main content width. Amp and Speaker stay together in one centered row, with each card capped at 280 px. The footer centers the theme selector above the creator credit.
+
+The rack check verifies these layouts down to 320 px, along with Ring Mod after Envelope, the full-width panels, keyboard navigation, and stable card geometry during slider drags. Run it against the dev server or production preview:
+
+```sh
+node scripts/module-slider-layout.browser.mjs /path/to/playwright/index.mjs http://127.0.0.1:5173/ chromium
+node scripts/module-slider-layout.browser.mjs /path/to/playwright/index.mjs http://127.0.0.1:5173/ webkit
+```
+
+## Patch audio startup regression (#66)
+
+From `app/`, build the app and serve it with `vp run build` and `vp run preview`. In another terminal, with Playwright's Chromium and WebKit installed, run against the preview URL:
+
+```sh
+node scripts/patch-audio-start.browser.mjs /path/to/playwright/index.mjs http://127.0.0.1:4173/ chromium
+node scripts/patch-audio-start.browser.mjs /path/to/playwright/index.mjs http://127.0.0.1:4173/ webkit
+```
+
+The regression checks real speaker output and painted spectrum bars after selecting a factory or saved preset. It records speaker analyser peaks from startup to catch transient leaks when replacing a dormant patch with a muted or Random-dependent preset. It also checks that an already-playing patch continues while its replacement waits, that opening the menu, importing, saving, and editing settings do not enable audio, and that Speaker mute/unmute and explicit playback with **Play** and **Hold Gate** still work. It runs with strict and permissive autoplay in Chromium and with a real `interrupted` startup in WebKit.
 
 ## Sequencer audio regression (#39)
 

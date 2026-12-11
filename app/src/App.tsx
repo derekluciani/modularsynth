@@ -17,6 +17,7 @@ import { LFO } from "./components/modules/LFO";
 import { Adsr } from "./components/modules/Adsr";
 import { Amp } from "./components/modules/Amp";
 import { Delay } from "./components/modules/Delay";
+import { Reverb } from "./components/modules/Reverb";
 import { Random } from "./components/modules/Random";
 import { RingMod } from "./components/modules/RingMod";
 import { Distortion } from "./components/modules/Distortion";
@@ -38,14 +39,17 @@ function subscribeToAppCoverage(notify: () => void) {
   return () => viewport.disconnect();
 }
 
-function ModuleRow({ children }: { children: ReactNode }) {
-  // Base wrapping and growth on available space, not on changing control readouts.
-  return <div className="flex flex-wrap gap-2 *:min-w-0 *:flex-[1_1_10.5rem]">{children}</div>;
+function ModuleRow({ children, kind }: { children: ReactNode; kind?: "output" }) {
+  return (
+    <div data-slot="module-row" data-kind={kind}>
+      {children}
+    </div>
+  );
 }
 
 const Synth = () => {
   return (
-    <div className="space-y-2">
+    <div className="synth-rack space-y-2">
       <SpectrumAnalyzer />
       <Sequencer />
       <ModuleRow>
@@ -58,14 +62,17 @@ const Synth = () => {
         <Filter id="filter-2" name="Filter 2" />
         <Distortion id="distort" name="Distortion" />
         <Delay id="delay" name="Delay" />
+        <Reverb />
         <Random name="Random" />
-        <RingMod />
       </ModuleRow>
       <ModuleRow>
         <LFO id="lfo-1" name="LFO 1" />
         <LFO id="lfo-2" name="LFO 2" />
         <LFO id="lfo-3" name="LFO 3" />
         <Adsr />
+        <RingMod />
+      </ModuleRow>
+      <ModuleRow kind="output">
         <Amp id="amp" name="Amp" />
         <AudioOut id="speaker" />
       </ModuleRow>
@@ -136,7 +143,7 @@ function App() {
                 <h1 className="text-zinc-100 text-3xl font-bold tracking-tight">
                   Modular Synthesizer
                 </h1>
-                <span className="text-md font-serif text-zinc-500">v2.9</span>
+                <span className="text-md font-serif text-zinc-500">v3.0</span>
               </div>
               <MidiControls
                 actionsRef={headerActions}
@@ -158,13 +165,13 @@ function App() {
               </MidiControls>
             </header>
             <Synth />
-            <footer className="mt-2 mb-4 flex items-center justify-between gap-2 text-xs font-light text-zinc-600">
+            <footer className="mt-2 mb-4 flex flex-col items-center gap-2 text-center text-xs font-light text-zinc-600">
               <ThemeSelector currentTheme={currentTheme} onThemeChange={setCurrentTheme} />
               <a
                 href="https://github.com/derekluciani/modularsynth"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="min-w-0 text-right text-zinc-600 hover:text-zinc-600 hover:underline"
+                className="min-w-0 text-zinc-600 hover:text-zinc-600 hover:underline"
               >
                 Created by Derek Luciani
               </a>

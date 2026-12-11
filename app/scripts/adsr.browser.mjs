@@ -552,14 +552,14 @@ async function checkAdsr() {
   await openDrawer();
   await cable("Envelope → Envelope Out", "Amp Envelope In").click();
   await audible();
-  await choose("Source", "Envelope → Envelope Out");
+  await choose("Source", "envelope → envelope out");
   await page.getByRole("combobox", { name: "Destination", exact: true }).click();
-  assert.deepEqual(await page.getByRole("option").allTextContents(), ["Amp Envelope In"]);
-  await page.getByRole("option", { name: "Amp Envelope In", exact: true }).click();
+  assert.deepEqual(await page.getByRole("option").allTextContents(), ["amp envelope in"]);
+  await page.getByRole("option", { name: "amp envelope in", exact: true }).click();
   await button("Add Patch").click();
   for (const track of [1, 2]) {
-    await choose("Source", `Sequencer → Oscillator ${track} Gate`);
-    await choose("Destination", "Envelope Gate In");
+    await choose("Source", `sequencer → oscillator ${track} gate`);
+    await choose("Destination", "envelope gate in");
     await button("Add Patch").click();
     await cable(`Sequencer → Oscillator ${track} Gate`, "Envelope Gate In").waitFor();
   }

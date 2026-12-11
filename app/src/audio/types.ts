@@ -22,6 +22,7 @@ export type ModuleType =
   | "Random"
   | "RingMod"
   | "Delay"
+  | "Reverb"
   | "Amp"
   | "AudioOut"
   | "Distortion";
@@ -83,6 +84,7 @@ export type RandomWorklet =
 export interface AudioContextType {
   audioCtx: AudioContext | null;
   analyserNode: AnalyserNode | null;
+  speakerOutput: GainNode | null;
   sequencer: ReturnType<typeof createSequencerTransport> | null;
   randomWorklet: RandomWorklet;
   patchLoadMessage: string | null;
@@ -96,5 +98,6 @@ export interface AudioContextType {
   resetConnections: () => void;
   restoreDefaultPatch: () => void;
   resumeContext: () => Promise<void>;
-  loadPatch: (input: Patch | File) => void;
+  selectPreset: (patch: Patch) => void;
+  loadPatch: (input: File) => void;
 }

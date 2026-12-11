@@ -3,6 +3,7 @@ import { DEFAULT_PATCH } from "./defaultPatch";
 import { allowsCable, cableEndpoints, enumCableError, getEnumPort } from "./patching";
 import { SEQUENCER_ID } from "./sequencerPattern";
 import { RING_MOD_ID } from "./ringMod";
+import { REVERB_ID } from "./reverb";
 import type { AudioModuleRegistryItem, Patch, SerializedConnection } from "./types";
 
 export const RANDOM_ID = "random";
@@ -21,6 +22,7 @@ function isKnownModule(modules: Modules, id: string) {
   return (
     id === SEQUENCER_ID ||
     id === RING_MOD_ID ||
+    id === REVERB_ID ||
     id === ADSR_ID ||
     Object.hasOwn(DEFAULT_PATCH.modules, id) ||
     !!getModule(modules, id)

@@ -206,11 +206,11 @@ try {
 
   await page.reload();
   await assertIdle(page);
-  // Patch a gate without a preset load (loading a preset can explicitly resume audio).
+  // Patch a gate without loading a preset that would replace the current cables.
   const drawer = page.getByRole("dialog", { name: "Connect modules" });
   await button(page, "Connect modules").click();
-  await choose(page, "Source", "Sequencer → Gate");
-  await choose(page, "Destination", "osc-1 Gate");
+  await choose(page, "Source", "sequencer → gate");
+  await choose(page, "Destination", "osc-1 gate");
   await button(drawer, "Add Patch").click();
   await button(drawer, "Close Connect modules").click();
   const sequencer = page.getByRole("region", { name: "Sequencer" });

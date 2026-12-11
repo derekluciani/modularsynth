@@ -40,7 +40,6 @@ try {
     window.ringTest = {
       resumes: () => resumes,
       audioState: () => masterAnalyser?.context.state,
-      startAudio: () => masterAnalyser.context.resume(),
       signalPeak() {
         if (!masterAnalyser) return 0;
         const data = new Float32Array(masterAnalyser.fftSize);
@@ -129,33 +128,34 @@ try {
   await slider("Oscillator 1 Pitch").press("End");
   await slider("Oscillator 1 Level").press("ArrowRight");
   await slider("Filter 1 Cutoff").press("End");
-  await expectSuspendedSilence("The unrelated speaker route must stay silent before Start Audio");
+  await expectSuspendedSilence("The unrelated speaker route must stay silent before Hold Gate");
   await openDrawer.click();
-  await add("lfo-1", "Ring Mod Mod In");
+  await add("lfo-1", "ring mod in");
   await waitForCableCount(3);
   await expectSuspendedSilence("Adding Mod In must not wake the unrelated speaker route");
   await cable("lfo-1", "Ring Mod Mod In").click();
   await waitForCableCount(2);
   await expectSuspendedSilence("Removing Mod In must not wake the unrelated speaker route");
-  // Explicitly resume the same native context without replacing the patch (as Load would).
-  await page.evaluate(() => window.ringTest.startAudio());
+  await closeDrawer.click();
+  await button("Hold Gate").press("Space");
+  await openDrawer.click();
   await page.waitForFunction(
     () => window.ringTest.audioState() === "running" && window.ringTest.signalPeak() > 0.001,
   );
   await cable("filter-1", "speaker input").click();
   await page.waitForFunction(() => window.ringTest.signalPeak() === 0);
-  await add("osc-1", "Ring Mod Audio In");
-  await add("Ring Mod → Audio Out", "speaker");
+  await add("osc-1", "ring audio in");
+  await add("ring", "speaker");
   await page.waitForFunction(() => window.ringTest.signalPeak() > 0.001);
   console.log(
-    "PASS initialization and Mod In edits stay silent until Start Audio; both routes play after resume",
+    "PASS initialization and Mod In edits stay silent until Hold Gate; both routes play after resume",
   );
 
   await page.reload();
   await frequency.waitFor();
   const titles = await page.locator('[data-slot="card-title"]').allTextContents();
   const index = titles.indexOf("Ring Mod");
-  assert.deepEqual(titles.slice(index - 1, index + 2), ["Random", "Ring Mod", "LFO 1"]);
+  assert.deepEqual(titles.slice(index - 1, index + 2), ["Envelope", "Ring Mod", "Amp"]);
   assert.equal(titles.filter((title) => title === "Ring Mod").length, 1);
   assert.equal(await text(frequency), "0.1 Hz");
   assert.equal(await text(mix), "0%");
@@ -205,13 +205,14 @@ try {
   await page.getByText(/^No active patches\./).waitFor();
   await choose("Source", "osc-1");
   await field("Destination").click();
-  assert.deepEqual(await page.getByRole("option", { name: /^Ring Mod / }).allTextContents(), [
-    "Ring Mod Audio In",
-    "Ring Mod Mod In",
+  assert.deepEqual(await page.getByRole("option", { name: /^ring\b/i }).allTextContents(), [
+    "ring audio in",
+    "ring mod in",
   ]);
-  await option("Ring Mod Audio In").click();
+  await option("ring audio in").click();
+  assert.equal(await field("Destination").textContent(), "ring audio in");
   await button("Add Patch").click();
-  await add("Ring Mod → Audio Out", "speaker");
+  await add("ring", "speaker");
   await closeDrawer.click();
 
   await button("MIDI").click();
@@ -226,8 +227,8 @@ try {
   );
 
   await openDrawer.click();
-  await add("lfo-1", "Ring Mod Mod In");
-  await add("osc-2", "Ring Mod Mod In");
+  await add("lfo-1", "ring mod in");
+  await add("osc-2", "ring mod in");
   await closeDrawer.click();
   await status.waitFor();
   assert(await frequency.isDisabled());
@@ -274,7 +275,7 @@ try {
   assert.notEqual(persistedHz, savedHz);
 
   await openDrawer.click();
-  await add("lfo-1", "Ring Mod Mod In");
+  await add("lfo-1", "ring mod in");
   await closeDrawer.click();
   await button("Save").click();
   const dialog = page.getByRole("dialog", { name: "Save Patch" });
@@ -366,7 +367,9 @@ try {
       `${name} routing changed`,
     );
   }
-  await page.waitForFunction(() => window.ringTest.signalPeak() > 0.01);
+  await page.waitForFunction(
+    () => window.ringTest.audioState() === "running" && window.ringTest.signalPeak() > 0.01,
+  );
   console.log(
     "PASS legacy loads reset Ring Mod, preset routing is unchanged, and legacy Drone import produces audio",
   );

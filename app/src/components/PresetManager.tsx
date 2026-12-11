@@ -27,7 +27,7 @@ import { Label } from "./ui/label";
 import { Download, Upload, Save, FolderOpen, Trash2 } from "lucide-react";
 
 export const PresetManager: React.FC = () => {
-  const { modules, connections, loadPatch, patchLoadMessage, resumeContext } = useAudioContext();
+  const { modules, connections, loadPatch, patchLoadMessage, selectPreset } = useAudioContext();
   // Don't accept a preset before the sequencer exists.
   const canLoadPatch = Boolean(modules[SEQUENCER_ID]);
   const [presets, setPresets] = useState<Patch[]>(() => {
@@ -45,10 +45,6 @@ export const PresetManager: React.FC = () => {
     () => !getLocalPreference("synth_tooltip_dismissed"),
   );
 
-  const requestAudioResume = () => {
-    void resumeContext().catch((error) => console.error("Failed to resume audio:", error));
-  };
-
   // Dismiss tooltip and store setting in localStorage
   const dismissTooltip = () => {
     setShowTooltip(false);
@@ -57,7 +53,6 @@ export const PresetManager: React.FC = () => {
   };
 
   const savePatch = () => {
-    requestAudioResume();
     if (!newPresetName.trim()) return;
 
     const moduleStates: Record<string, Record<string, unknown>> = {};
@@ -143,7 +138,6 @@ export const PresetManager: React.FC = () => {
   };
 
   const importPatch = (event: React.ChangeEvent<HTMLInputElement>) => {
-    requestAudioResume();
     const file = event.target.files?.[0];
     if (!file) return;
 
@@ -175,10 +169,7 @@ export const PresetManager: React.FC = () => {
             {defaultPresets.map((preset, i) => (
               <DropdownMenuItem
                 key={`factory-${i}`}
-                onClick={() => {
-                  requestAudioResume();
-                  loadPatch(preset);
-                }}
+                onSelect={() => selectPreset(preset)}
                 className="focus:bg-zinc-900 focus:text-zinc-100 cursor-pointer"
               >
                 {preset.name}
@@ -197,10 +188,7 @@ export const PresetManager: React.FC = () => {
                 {presets.map((preset, i) => (
                   <DropdownMenuItem
                     key={i}
-                    onClick={() => {
-                      requestAudioResume();
-                      loadPatch(preset);
-                    }}
+                    onSelect={() => selectPreset(preset)}
                     className="focus:bg-zinc-900 focus:text-zinc-100 cursor-pointer"
                   >
                     {preset.name}
