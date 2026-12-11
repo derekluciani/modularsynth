@@ -128,7 +128,7 @@ try {
   await slider("Oscillator 1 Pitch").press("End");
   await slider("Oscillator 1 Level").press("ArrowRight");
   await slider("Filter 1 Cutoff").press("End");
-  await expectSuspendedSilence("The unrelated speaker route must stay silent before Start Audio");
+  await expectSuspendedSilence("The unrelated speaker route must stay silent before Hold Gate");
   await openDrawer.click();
   await add("lfo-1", "ring mod in");
   await waitForCableCount(3);
@@ -137,7 +137,7 @@ try {
   await waitForCableCount(2);
   await expectSuspendedSilence("Removing Mod In must not wake the unrelated speaker route");
   await closeDrawer.click();
-  await button("Start Audio").click();
+  await button("Hold Gate").press("Space");
   await openDrawer.click();
   await page.waitForFunction(
     () => window.ringTest.audioState() === "running" && window.ringTest.signalPeak() > 0.001,
@@ -148,7 +148,7 @@ try {
   await add("ring", "speaker");
   await page.waitForFunction(() => window.ringTest.signalPeak() > 0.001);
   console.log(
-    "PASS initialization and Mod In edits stay silent until Start Audio; both routes play after resume",
+    "PASS initialization and Mod In edits stay silent until Hold Gate; both routes play after resume",
   );
 
   await page.reload();
@@ -367,10 +367,9 @@ try {
       `${name} routing changed`,
     );
   }
-  if ((await page.evaluate(() => window.ringTest.audioState())) === "suspended") {
-    await button("Start Audio").click();
-  }
-  await page.waitForFunction(() => window.ringTest.signalPeak() > 0.01);
+  await page.waitForFunction(
+    () => window.ringTest.audioState() === "running" && window.ringTest.signalPeak() > 0.01,
+  );
   console.log(
     "PASS legacy loads reset Ring Mod, preset routing is unchanged, and legacy Drone import produces audio",
   );

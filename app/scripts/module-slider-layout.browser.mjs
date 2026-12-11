@@ -12,15 +12,19 @@ try {
   page.setDefaultTimeout(5000);
   await page.goto(url);
   await page.evaluate(() => document.fonts.ready);
-  await page.getByRole("button", { name: "Start Audio", exact: true }).click({ trial: true });
+  const sliderNamed = (name) => page.getByRole("slider", { name, exact: true });
+  const speakerMute = page
+    .locator('[data-slot="card"]', { has: sliderNamed("Audio Out Master Volume") })
+    .getByRole("button");
+  await speakerMute.click({ trial: true });
   await page.getByRole("button", { name: "Load", exact: true }).click();
   await page.getByRole("menuitem", { name: "Melody + Drone", exact: true }).click();
   await page.getByRole("region", { name: "Sequencer", exact: true }).waitFor();
 
-  // Include both sides of each rack container breakpoint and the main padding change.
+  // Include both sides of each rack breakpoint, the output width cap, and the padding change.
   const widths = [
-    320, 369, 370, 371, 375, 543, 544, 545, 549, 550, 551, 639, 640, 641, 743, 744, 745, 919, 920,
-    921, 1095, 1096, 1097, 1280,
+    320, 369, 370, 371, 375, 543, 544, 545, 549, 550, 551, 591, 592, 593, 639, 640, 641, 743, 744,
+    745, 919, 920, 921, 1095, 1096, 1097, 1280,
   ];
   for (const width of widths) {
     await page.setViewportSize({ width, height: 900 });
@@ -29,12 +33,17 @@ try {
       const contentWidth =
         main.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
       const synth = main.querySelector('[data-slot="module-row"]').parentElement;
+      const footer = main.querySelector("footer");
       return {
         contentWidth,
         documentWidth: document.documentElement.scrollWidth,
+        footer: footer.getBoundingClientRect().toJSON(),
+        theme: footer.querySelector('[role="combobox"]').getBoundingClientRect().toJSON(),
+        credit: footer.querySelector("a").getBoundingClientRect().toJSON(),
         panels: [...synth.children].slice(0, 2).map((panel) => panel.getBoundingClientRect().width),
         rows: [...synth.querySelectorAll('[data-slot="module-row"]')].map((row) => ({
           ...row.getBoundingClientRect().toJSON(),
+          gap: parseFloat(getComputedStyle(row).columnGap),
           overflow: row.scrollWidth > row.clientWidth,
           cards: [...row.children].map((card) => {
             const { width, top, left, right } = card.getBoundingClientRect();
@@ -97,12 +106,30 @@ try {
       ],
       `Unexpected rack packing at ${width}px`,
     );
+    const [previous, output] = rack.rows.slice(-2);
+    const [amp, speaker] = output.cards;
+    const outputWidth = Math.min(280, (output.width - output.gap) / 2);
+    assert(amp.top >= previous.bottom && speaker.top === amp.top, `Output row at ${width}px`);
+    for (const card of [amp, speaker]) {
+      assert(Math.abs(card.width - outputWidth) < 0.02, `${card.title} width at ${width}px`);
+    }
+    assert(
+      Math.abs(amp.left + speaker.right - output.left - output.right) < 0.02,
+      `Output pair not centered at ${width}px`,
+    );
+    const { footer, theme, credit } = rack;
+    assert.equal(credit.top - theme.bottom, 8, `Footer order or gap at ${width}px`);
+    for (const item of [theme, credit]) {
+      assert(
+        Math.abs(item.left + item.right - footer.left - footer.right) < 0.02,
+        `Footer item not centered at ${width}px`,
+      );
+    }
   }
   console.log(
-    `PASS ${engine}: rack order, dedicated Amp/Speaker row, half-width cap, wraps and full-width panels at 320–1280px`,
+    `PASS ${engine}: centered Amp/Speaker row (280px cap) and stacked footer, rack order, half-width cap, wraps and full-width panels at 320–1280px`,
   );
 
-  const sliderNamed = (name) => page.getByRole("slider", { name, exact: true });
   for (const width of [320, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     const shape = page.getByRole("combobox", { name: "LFO 3 Shape" });
@@ -120,6 +147,8 @@ try {
       await page.getByRole("option", { name, exact: true }).and(focused).waitFor();
     }
     await page.keyboard.press("Enter");
+    // Radix restores focus asynchronously after the options close.
+    await shape.filter({ hasText: "Sawtooth" }).and(focused).waitFor();
     assert.equal(await shape.innerText(), "Sawtooth");
     assert(
       await shape.evaluate((el) => {
@@ -132,13 +161,17 @@ try {
     );
 
     const gate = page.getByRole("button", { name: "Hold Gate" });
-    await shape.focus();
     const focusOrder = [
       gate,
       ...["Attack", "Decay", "Sustain", "Release"].map((name) => sliderNamed(`Envelope ${name}`)),
       sliderNamed("Ring Mod Frequency"),
       sliderNamed("Ring Mod Mix"),
       sliderNamed("Amp Output Gain"),
+      speakerMute,
+      sliderNamed("Audio Out Master Volume"),
+      sliderNamed("Audio Out Pan"),
+      page.locator("footer").getByRole("combobox"),
+      page.getByRole("link", { name: "Created by Derek Luciani" }),
     ];
     for (const control of focusOrder) {
       // In WebKit, Option+Tab opts into the full tab sequence including buttons.
@@ -157,7 +190,7 @@ try {
       }
     }
   }
-  console.log(`PASS ${engine}: LFO Shape, Hold Gate, and Envelope/Ring Mod keyboard order`);
+  console.log(`PASS ${engine}: LFO Shape, Hold Gate, and keyboard order through the footer`);
 
   const controls = [
     "LFO 3 Rate",

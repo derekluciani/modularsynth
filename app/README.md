@@ -7,7 +7,7 @@ vp install
 vp run dev
 ```
 
-Open the local URL printed by the dev server. Choose a factory or saved preset from **Load** to enable audio. Selecting a preset does not start the Sequencer or bypass gates or mute settings. Importing a file does not enable audio; use **Start Audio** on the **Speaker** card when offered, **Play** on the Sequencer, or **Hold Gate** on the Envelope. The Speaker only shows **Start Audio** when playback can be enabled or resumed. Press `Ctrl+C` to stop the dev server.
+Open the local URL printed by the dev server. Choose a factory or saved preset from **Load** to enable audio. Selecting a preset does not start the Sequencer or bypass gates or mute settings. Importing a file does not enable audio; to play the imported patch, use **Play** on the Sequencer or **Hold Gate** on the Envelope. The **Speaker** button only mutes and unmutes output. Press `Ctrl+C` to stop the dev server.
 
 The **Connect modules** Source and Destination menus use lowercase labels. Single-output sources use short names such as `reverb` and `ring`; ports such as `sequencer → pitch` and `envelope → envelope out` retain descriptive names.
 
@@ -111,7 +111,9 @@ The script checks responsive layout, nonmodal interaction, focus and Escape orde
 
 ## Rack layout regression (#66)
 
-The rack check covers balanced wrapping with no single-card lines down to 320 px, the half-width cap, Ring Mod after Envelope, the dedicated Amp/Speaker row, full-width panels, and usable controls with stable card geometry during slider drags. Run it against the dev server or production preview:
+Rack cards wrap in order without single-card lines and never exceed half the main content width. Amp and Speaker stay together in one centered row, with each card capped at 280 px. The footer centers the theme selector above the creator credit.
+
+The rack check verifies these layouts down to 320 px, along with Ring Mod after Envelope, the full-width panels, keyboard navigation, and stable card geometry during slider drags. Run it against the dev server or production preview:
 
 ```sh
 node scripts/module-slider-layout.browser.mjs /path/to/playwright/index.mjs http://127.0.0.1:5173/ chromium
@@ -127,7 +129,7 @@ node scripts/patch-audio-start.browser.mjs /path/to/playwright/index.mjs http://
 node scripts/patch-audio-start.browser.mjs /path/to/playwright/index.mjs http://127.0.0.1:4173/ webkit
 ```
 
-The regression checks real speaker output and painted spectrum bars after selecting a factory or saved preset, without needing **Start Audio**. It records speaker analyser peaks from startup to catch transient leaks when replacing a dormant patch with a muted or Random-dependent preset. It also checks that an already-playing patch continues while its replacement waits, that opening the menu, importing, saving, and editing settings do not enable audio, and that **Start Audio**, **Play**, and **Hold Gate** still work. It runs with strict and permissive autoplay in Chromium and with a real `interrupted` startup in WebKit.
+The regression checks real speaker output and painted spectrum bars after selecting a factory or saved preset. It records speaker analyser peaks from startup to catch transient leaks when replacing a dormant patch with a muted or Random-dependent preset. It also checks that an already-playing patch continues while its replacement waits, that opening the menu, importing, saving, and editing settings do not enable audio, and that Speaker mute/unmute and explicit playback with **Play** and **Hold Gate** still work. It runs with strict and permissive autoplay in Chromium and with a real `interrupted` startup in WebKit.
 
 ## Sequencer audio regression (#39)
 

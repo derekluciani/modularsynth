@@ -39,8 +39,12 @@ function subscribeToAppCoverage(notify: () => void) {
   return () => viewport.disconnect();
 }
 
-function ModuleRow({ children }: { children: ReactNode }) {
-  return <div data-slot="module-row">{children}</div>;
+function ModuleRow({ children, kind }: { children: ReactNode; kind?: "output" }) {
+  return (
+    <div data-slot="module-row" data-kind={kind}>
+      {children}
+    </div>
+  );
 }
 
 const Synth = () => {
@@ -68,7 +72,7 @@ const Synth = () => {
         <Adsr />
         <RingMod />
       </ModuleRow>
-      <ModuleRow>
+      <ModuleRow kind="output">
         <Amp id="amp" name="Amp" />
         <AudioOut id="speaker" />
       </ModuleRow>
@@ -161,13 +165,13 @@ function App() {
               </MidiControls>
             </header>
             <Synth />
-            <footer className="mt-2 mb-4 flex items-center justify-between gap-2 text-xs font-light text-zinc-600">
+            <footer className="mt-2 mb-4 flex flex-col items-center gap-2 text-center text-xs font-light text-zinc-600">
               <ThemeSelector currentTheme={currentTheme} onThemeChange={setCurrentTheme} />
               <a
                 href="https://github.com/derekluciani/modularsynth"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="min-w-0 text-right text-zinc-600 hover:text-zinc-600 hover:underline"
+                className="min-w-0 text-zinc-600 hover:text-zinc-600 hover:underline"
               >
                 Created by Derek Luciani
               </a>

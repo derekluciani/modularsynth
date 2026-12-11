@@ -27,11 +27,6 @@ const adsr = {
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const cable = (page, route) => button(page, `Remove cable from ${route}`);
 const play = (page) => button(page.getByRole("region", { name: "Sequencer" }), "Play");
-const startAudio = (page) => button(page, "Start Audio");
-async function checkNoPlaybackStatus(page) {
-  await startAudio(page).waitFor({ state: "detached" });
-  assert.equal(await page.getByText("Audio running", { exact: true }).count(), 0);
-}
 async function load(page, name) {
   await button(page, "Load").click();
   await page.getByRole("menuitem", { name, exact: true }).click();
@@ -155,6 +150,9 @@ async function withFreshPage(browser, test, { savedPreset, randomWorklet } = {})
           if (!master || master.context.state === "closed") return null;
           const spectrum = new Uint8Array(master.frequencyBinCount);
           master.getByteFrequencyData(spectrum);
+          const speaker = document
+            .querySelector('[aria-label="Audio Out Master Volume"]')
+            ?.closest('[data-slot="card"]');
           const canvas = document.querySelector("canvas");
           // A flat spectrum is a solid background; bars add color to this row of pixels.
           const row = canvas
@@ -171,9 +169,7 @@ async function withFreshPage(browser, test, { savedPreset, randomWorklet } = {})
             states,
             activated: navigator.userActivation.hasBeenActive,
             ready: Boolean(document.querySelector('input[type="file"]')),
-            startEnabled: [...document.querySelectorAll("button")].some(
-              (button) => button.textContent === "Start Audio" && !button.disabled,
-            ),
+            speakerStartupUI: /Start Audio|Audio running/.test(speaker?.textContent ?? ""),
             bpm: document.querySelector('.sequencer input[type="number"]')?.value,
           };
         };
@@ -209,7 +205,7 @@ async function withFreshPage(browser, test, { savedPreset, randomWorklet } = {})
       );
     }
     await expectSilent(false, "A fresh graph must not start itself");
-    assert(initial.startEnabled, `Start Audio must be actionable in ${initialState}`);
+    assert(!initial.speakerStartupUI, "The Speaker must not offer a startup control");
     async function audible() {
       const sample = await until(
         (sample) =>
@@ -220,7 +216,7 @@ async function withFreshPage(browser, test, { savedPreset, randomWorklet } = {})
           sample.bars,
         "Speaker is not playing or the spectrum is flat",
       );
-      await checkNoPlaybackStatus(page);
+      assert(!sample.speakerStartupUI, "The Speaker must not show playback status");
       return sample;
     }
     const runningSilent = (message) =>
@@ -253,14 +249,14 @@ const policies =
 for (const policy of policies) {
   const browser = await browserType.launch(policy ? { args: [`--autoplay-policy=${policy}`] } : {});
   try {
-    await withFreshPage(browser, async ({ page, expectSilent, audible }) => {
+    await withFreshPage(browser, async ({ page, expectSilent, audible, runningSilent }) => {
       await button(page, "Load").click();
       const basicItem = page.getByRole("menuitem", { name: "Basic Patch", exact: true });
       await basicItem.waitFor();
       await expectSilent(true, "Opening Load must not enable audio");
       await basicItem.click();
       const { peak, fftPeak, resumes } = await audible();
-      assert.equal(resumes, 1, "Selecting Basic Patch must enable audio without Start Audio");
+      assert.equal(resumes, 1, "Selecting Basic Patch alone must enable audio");
       await checkCables(
         page,
         "osc-1 to filter-1 input",
@@ -270,6 +266,15 @@ for (const policy of policies) {
       console.log(
         `PASS ${policy ?? "WebKit interrupted startup"}: Basic Patch selection alone (speaker peak ${peak.toFixed(4)}, FFT peak ${fftPeak}, painted bars)`,
       );
+      const mute = page
+        .locator('[data-slot="card"]', {
+          has: page.getByRole("slider", { name: "Audio Out Master Volume", exact: true }),
+        })
+        .getByRole("button");
+      await mute.click();
+      await runningSilent("The Speaker mute must silence output and flatten the spectrum");
+      await mute.click();
+      assert.equal((await audible()).resumes, resumes, "Unmuting must not resume the context");
     });
 
     await withFreshPage(browser, async ({ page, expectSilent, audible, runningSilent }) => {
@@ -473,9 +478,9 @@ for (const policy of policies) {
       await until((sample) => sample.bpm === "97", "Import did not restore the sequencer");
       await checkSequencerCables(page);
       await expectSilent(true, "Import must be silent with activation");
-      await startAudio(page).click();
-      assert.equal((await audible()).resumes, 1, "Speaker Start Audio must explicitly start audio");
-      assert(await play(page).isVisible(), "Start Audio must not start the sequencer");
+      await play(page).click();
+      await page.locator('[aria-current="step"]').waitFor();
+      assert.equal((await audible()).resumes, 1, "Play must still explicitly enable audio");
     });
 
     await withFreshPage(browser, async ({ page, audible, runningSilent }) => {
@@ -493,15 +498,6 @@ for (const policy of policies) {
     });
 
     await withFreshPage(browser, async ({ page, expectSilent, audible }) => {
-      await importPatch(page, JSON.parse(melody));
-      await checkSequencerCables(page);
-      await expectSilent(true, "Import must not start playback before Play");
-      await play(page).click();
-      await page.locator('[aria-current="step"]').waitFor();
-      assert.equal((await audible()).resumes, 1, "Play must still explicitly enable audio");
-    });
-
-    await withFreshPage(browser, async ({ page, expectSilent, audible }) => {
       await importPatch(page, adsr);
       await checkCables(page, "Envelope → Envelope Out to Amp Envelope In");
       await expectSilent(true, "Import must not start playback before Hold Gate");
@@ -511,7 +507,7 @@ for (const policy of policies) {
       await page.keyboard.up("Space");
     });
     console.log(
-      `PASS ${policy ?? "WebKit interrupted startup"}: saved preset keyboard choice and mute, drone without transport, closed envelope, passive import/settings/save, and Start Audio/Play/Hold Gate`,
+      `PASS ${policy ?? "WebKit interrupted startup"}: saved preset keyboard choice, saved and live Speaker mute, drone without transport, closed envelope, passive import/settings/save, and Play/Hold Gate`,
     );
   } finally {
     await browser.close();

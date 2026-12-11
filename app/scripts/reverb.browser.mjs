@@ -186,10 +186,9 @@ try {
     ["suspended", 0, 0],
     "Reverb settings edits must not enable audio",
   );
-  assert(await button("Start Audio").isEnabled());
   await load("Basic Patch + ADSR");
-  await button("Start Audio").waitFor({ state: "detached" });
-  assert.equal(await page.getByText("Audio running", { exact: true }).count(), 0);
+  await page.waitForFunction(() => window.reverbTest.state() === "running");
+  assert.equal(await page.evaluate(() => window.reverbTest.resumes()), 1);
   await openDrawer();
   await cable("amp", "speaker input").click();
   assert.deepEqual(await values(), defaults);

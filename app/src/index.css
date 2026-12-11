@@ -249,9 +249,15 @@
 }
 
 [data-slot="module-row"] {
+  --rack-gap: 0.5rem;
   display: grid;
   grid-template-columns: repeat(var(--rack-columns, 2), minmax(0, 1fr));
-  gap: 0.5rem;
+  gap: var(--rack-gap);
+}
+
+[data-slot="module-row"][data-kind="output"] {
+  grid-template-columns: repeat(2, minmax(0, min(280px, calc((100% - var(--rack-gap)) / 2))));
+  justify-content: center;
 }
 
 [data-slot="module-row"] > [data-slot="card"] {
