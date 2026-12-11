@@ -6,10 +6,18 @@ import { setTimeout as delay } from "node:timers/promises";
 const [playwright, url = "http://127.0.0.1:4173/", engine = "chromium"] = process.argv.slice(2);
 assert(engine === "chromium" || engine === "webkit", "Choose chromium or webkit");
 const { [engine]: browserType } = await import(playwright ?? "playwright");
-const melody = await readFile(
-  new URL("../src/data/presets/Melody + Drone.json", import.meta.url),
-  "utf8",
-);
+const readPreset = (name) =>
+  readFile(new URL(`../src/data/presets/${name}.json`, import.meta.url), "utf8");
+const melody = await readPreset("Melody + Drone");
+const basic = JSON.parse(await readPreset("Basic Patch"));
+const adsr = {
+  ...basic,
+  modules: { ...basic.modules, adsr: { attack: 0.01, decay: 0.1, sustain: 0.7, release: 0.2 } },
+  connections: [
+    ...basic.connections,
+    { sourceId: "adsr", sourceNode: "envelopeOut", destId: "amp", destInput: "envelopeIn" },
+  ],
+};
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const cable = (page, route) => button(page, `Remove cable from ${route}`);
@@ -18,13 +26,28 @@ async function load(page, name) {
   await button(page, "Load").click();
   await page.getByRole("menuitem", { name, exact: true }).click();
 }
-async function checkSequencerCables(page) {
+async function checkCables(page, ...routes) {
   await button(page, "Connect modules").click();
-  await cable(page, "Sequencer → Pitch to osc-1 sequencePitch").waitFor();
-  await cable(page, "Sequencer → Gate to osc-1 gate").waitFor();
+  for (const route of routes) await cable(page, route).waitFor();
   await button(page, "Close Connect modules").click();
-  await play(page).waitFor();
 }
+async function checkSequencerCables(page) {
+  await checkCables(
+    page,
+    "Sequencer → Pitch to osc-1 sequencePitch",
+    "Sequencer → Gate to osc-1 gate",
+    "osc-2 to filter-1 input",
+    "amp to speaker input",
+  );
+  assert(await play(page).isVisible(), "Loading a patch must leave the transport stopped");
+  assert.equal(await page.locator('[aria-current="step"]').count(), 0);
+}
+const importPatch = (page, patch) =>
+  page.locator('input[type="file"]').setInputFiles({
+    name: "test-patch.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(patch)),
+  });
 
 async function withFreshPage(browser, test) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -150,7 +173,20 @@ async function withFreshPage(browser, test) {
           sample.bars,
         "Speaker is not playing or the spectrum is flat",
       );
-    await test({ page, evaluate: cdp ? evaluate : null, until, expectSilent, audible });
+    const runningSilent = (message) =>
+      until(
+        (sample) =>
+          sample.state === "running" && sample.peak < 1e-5 && sample.fftPeak === 0 && !sample.bars,
+        message,
+      );
+    await test({
+      page,
+      evaluate: cdp ? evaluate : null,
+      until,
+      expectSilent,
+      audible,
+      runningSilent,
+    });
   } finally {
     await page.close();
   }
@@ -164,29 +200,77 @@ for (const policy of policies) {
   const browser = await browserType.launch(policy ? { args: [`--autoplay-policy=${policy}`] } : {});
   try {
     await withFreshPage(browser, async ({ page, expectSilent, audible }) => {
-      await load(page, "Basic Patch");
-      await button(page, "Connect modules").click();
-      await cable(page, "amp to speaker input").waitFor();
-      await button(page, "Close Connect modules").click();
-      await expectSilent(true, "Loading Basic Patch must leave the speaker and spectrum silent");
-      const start = button(page, "Start Audio");
-      assert(await start.isEnabled(), "Start Audio must be enabled before explicit playback");
-      await start.click();
-      assert.equal((await audible()).resumes, 1, "Start Audio must explicitly start Basic Patch");
-      assert(
-        await button(page, "Audio running").isDisabled(),
-        "Cannot start audio again while running",
+      await button(page, "Load").click();
+      const basicItem = page.getByRole("menuitem", { name: "Basic Patch", exact: true });
+      await basicItem.waitFor();
+      await expectSilent(true, "Opening Load must not enable audio");
+      await basicItem.click();
+      const { peak, fftPeak, resumes } = await audible();
+      assert.equal(resumes, 1, "Selecting Basic Patch must enable audio without Start Audio");
+      assert(await button(page, "Audio running").isDisabled());
+      await checkCables(
+        page,
+        "osc-1 to filter-1 input",
+        "filter-1 to amp input",
+        "amp to speaker input",
+      );
+      console.log(
+        `PASS ${policy ?? "WebKit interrupted startup"}: Basic Patch selection alone (speaker peak ${peak.toFixed(4)}, FFT peak ${fftPeak}, painted bars)`,
       );
     });
 
-    await withFreshPage(browser, async ({ page, expectSilent, audible }) => {
+    await withFreshPage(browser, async ({ page, expectSilent, audible, runningSilent }) => {
+      await importPatch(page, basic);
+      await checkCables(page, "amp to speaker input");
+      await page
+        .getByRole("slider", { name: "Audio Out Master Volume", exact: true })
+        .press("ArrowRight");
+      await expectSilent(true, "Settings edits must not enable audio on the imported route");
+      await button(page, "Save").click();
+      const save = page.getByRole("dialog", { name: "Save Patch" });
+      await save.getByRole("textbox", { name: "Patch Name" }).fill("Saved Basic");
+      await button(save, "Save").click();
+      await save.waitFor({ state: "hidden" });
+      await expectSilent(true, "Saving must not enable audio");
+
+      await button(page, "Load").press("ArrowDown");
+      await page.keyboard.press("s");
+      await page
+        .getByRole("menuitem", { name: "Saved Basic", exact: true })
+        .and(page.locator(":focus"))
+        .waitFor();
+      await expectSilent(true, "Focusing a saved preset must not enable audio");
+      await page.keyboard.press("Enter");
+      assert.equal(
+        (await audible()).resumes,
+        1,
+        "Selecting a saved preset by keyboard must enable audio",
+      );
+
+      await importPatch(page, {
+        ...basic,
+        modules: { ...basic.modules, speaker: { ...basic.modules.speaker, isMuted: true } },
+      });
+      await runningSilent("The imported mute must silence speaker output");
+      await button(page, "Save").click();
+      await save.getByRole("textbox", { name: "Patch Name" }).fill("Muted Basic");
+      await button(save, "Save").click();
+      await load(page, "Saved Basic");
+      await audible();
+      await load(page, "Muted Basic");
+      await checkCables(page, "amp to speaker input");
+      await runningSilent("Selecting a preset must respect its saved speaker mute");
+    });
+
+    await withFreshPage(browser, async ({ page, audible }) => {
       await load(page, "Melody + Drone");
       await checkSequencerCables(page);
-      await expectSilent(true, "Selecting a sequenced preset must not start audio");
+      const drone = await audible();
+      assert.equal(drone.resumes, 1, "Preset selection must enable the drone before Play");
       await play(page).click();
       await page.locator('[aria-current="step"]').waitFor();
       const beforeLoad = await audible();
-      assert.equal(beforeLoad.resumes, 1, "Play must explicitly start audio");
+      assert.equal(beforeLoad.resumes, drone.resumes, "Play must not resume already-running audio");
 
       await load(page, "Basic Patch");
       await button(page, "Connect modules").click();
@@ -221,11 +305,7 @@ for (const policy of policies) {
       // Chromium has the separate no-gesture import above.
       const patch = JSON.parse(melody);
       patch.modules.sequencer.bpm = 97;
-      await page.locator('input[type="file"]').setInputFiles({
-        name: "activated-import.json",
-        mimeType: "application/json",
-        buffer: Buffer.from(JSON.stringify(patch)),
-      });
+      await importPatch(page, patch);
       await until((sample) => sample.bpm === "97", "Import did not restore the sequencer");
       await checkSequencerCables(page);
       await expectSilent(true, "Import must be silent with activation");
@@ -234,19 +314,40 @@ for (const policy of policies) {
       assert(await play(page).isVisible(), "Start Audio must not start the sequencer");
     });
 
-    await withFreshPage(browser, async ({ page, expectSilent, audible }) => {
+    await withFreshPage(browser, async ({ page, audible, runningSilent }) => {
       await load(page, "Basic Patch + ADSR");
-      await button(page, "Connect modules").click();
-      await cable(page, "Envelope → Envelope Out to Amp Envelope In").waitFor();
-      await button(page, "Close Connect modules").click();
-      await expectSilent(true, "Loading an envelope-controlled patch must not start audio");
+      await checkCables(page, "Envelope → Envelope Out to Amp Envelope In");
+      assert.equal(
+        (await runningSilent("The envelope must stay closed before Hold Gate")).resumes,
+        1,
+      );
       await button(page, "Hold Gate").focus();
       await page.keyboard.down("Space");
-      assert.equal((await audible()).resumes, 1, "Hold Gate must explicitly start audio");
+      await audible();
+      await page.keyboard.up("Space");
+      await runningSilent("The envelope must close after releasing Hold Gate");
+    });
+
+    await withFreshPage(browser, async ({ page, expectSilent, audible }) => {
+      await importPatch(page, JSON.parse(melody));
+      await checkSequencerCables(page);
+      await expectSilent(true, "Import must not start playback before Play");
+      await play(page).click();
+      await page.locator('[aria-current="step"]').waitFor();
+      assert.equal((await audible()).resumes, 1, "Play must still explicitly enable audio");
+    });
+
+    await withFreshPage(browser, async ({ page, expectSilent, audible }) => {
+      await importPatch(page, adsr);
+      await checkCables(page, "Envelope → Envelope Out to Amp Envelope In");
+      await expectSilent(true, "Import must not start playback before Hold Gate");
+      await button(page, "Hold Gate").focus();
+      await page.keyboard.down("Space");
+      assert.equal((await audible()).resumes, 1, "Hold Gate must still explicitly enable audio");
       await page.keyboard.up("Space");
     });
     console.log(
-      `PASS ${policy ?? "WebKit interrupted startup"}: silent loads/imports, explicit Play/Start Audio/Hold Gate with speaker output and spectrum bars, and running load`,
+      `PASS ${policy ?? "WebKit interrupted startup"}: saved preset keyboard choice and mute, drone without transport, closed envelope, passive import/settings/save, and Start Audio/Play/Hold Gate`,
     );
   } finally {
     await browser.close();

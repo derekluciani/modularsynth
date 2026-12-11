@@ -177,6 +177,15 @@ try {
   await openDrawer();
   await page.getByText(/^No active patches/).waitFor();
   await closeDrawer();
+  assert.deepEqual(
+    await page.evaluate(() => [
+      window.reverbTest.state(),
+      window.reverbTest.resumes(),
+      window.reverbTest.peak(),
+    ]),
+    ["suspended", 0, 0],
+    "Reverb settings edits must not enable audio",
+  );
   await load("Basic Patch + ADSR");
   await openDrawer();
   await cable("amp", "speaker input").click();
@@ -307,18 +316,15 @@ try {
   await style.filter({ hasText: "Plate" }).waitFor();
   await waitForRoute();
   await checkExport(savedSettings);
-  const silence = await page.evaluate(async () => {
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    return [window.reverbTest.state(), window.reverbTest.resumes(), window.reverbTest.peak()];
-  });
-  assert.deepEqual(silence, ["suspended", 0, 0]);
+  await page.waitForFunction(
+    () => window.reverbTest.state() === "running" && window.reverbTest.peak() === 0,
+  );
+  assert.equal(await page.evaluate(() => window.reverbTest.resumes()), 1);
   console.log(
-    "PASS cable/settings round-trips, legacy/invalid/partial settings, unchanged Basic Patch, silent settings/preset/MIDI edits",
+    "PASS cable/settings round-trips, legacy/invalid/partial settings, unchanged Basic Patch, and silence behind the closed envelope",
   );
 
   await page.getByRole("slider", { name: "Audio Out Master Volume", exact: true }).press("Home");
-  await button("Start Audio").click();
-  await page.waitForFunction(() => window.reverbTest.state() === "running");
   const gate = button("Hold Gate");
   await gate.focus();
   await page.keyboard.down("Space");
@@ -334,7 +340,7 @@ try {
   await cable("Reverb → Audio Out", "speaker input").click();
   await page.waitForFunction(() => window.reverbTest.peak() === 0);
   console.log(
-    "PASS envelope-controlled route plays after explicit Start Audio, tail outlasts release, and removing Reverb output silences it",
+    "PASS envelope-controlled route plays on Hold Gate, tail outlasts release, and removing Reverb output silences it",
   );
   await closeDrawer();
 

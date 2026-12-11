@@ -315,7 +315,6 @@ try {
   await page.getByText(/Waiting to load .Enum Round Trip/).waitFor();
   assert(await filter.isEnabled());
   await page.evaluate(() => window.releaseEnumTestRandom());
-  await page.getByRole("button", { name: "Start Audio", exact: true }).click();
   await checkType(fields[2], "bandpass");
   assert(await filter.isDisabled());
   await checkType(fields[0], ["sine", "sawtooth", "triangle"]);

@@ -7,11 +7,11 @@ vp install
 vp run dev
 ```
 
-Open the local URL printed by the dev server. To hear a patch, choose **Start Audio** on the **Speaker** card, or use **Play** on the Sequencer or **Hold Gate** on the Envelope. Loading or importing a patch does not start audio. Press `Ctrl+C` to stop the dev server.
+Open the local URL printed by the dev server. Choose a factory or saved preset from **Load** to enable audio. Selecting a preset does not start the Sequencer or bypass gates or mute settings. Importing a file does not enable audio; use **Start Audio** on the **Speaker** card, **Play** on the Sequencer, or **Hold Gate** on the Envelope. Press `Ctrl+C` to stop the dev server.
 
 ## Sequencer
 
-Choose **Load → Melody + Drone**, press **Play** on the Sequencer to hear the melody, then press **Stop** to hear the unpatched drone continue. In the Patch Bay, connect **Sequencer → Pitch** to an oscillator’s **Sequence Pitch** or **Sequencer → Gate** to its **Gate** to reveal that oscillator’s track. Pitch takes over manual tuning; Gate does not. Removing an oscillator’s last Sequencer cable clears its track.
+Choose **Load → Melody + Drone** to hear the drone, press **Play** on the Sequencer to add the melody, then press **Stop** to hear the drone continue. In the Patch Bay, connect **Sequencer → Pitch** to an oscillator’s **Sequence Pitch** or **Sequencer → Gate** to its **Gate** to reveal that oscillator’s track. Pitch takes over manual tuning; Gate does not. Removing an oscillator’s last Sequencer cable clears its track.
 
 Tracks share BPM and transport but have separate step rates, loop lengths, and gate lengths. Click a step, select a note and octave or **Rest**, then choose **Save** to commit it. **Mute** silences the track without stopping it. **Solo** lets one track play on its own, even if it is muted. Patches save each track’s Mute setting, but never Solo or playback state.
 
@@ -114,7 +114,7 @@ node scripts/patch-audio-start.browser.mjs /path/to/playwright/index.mjs http://
 node scripts/patch-audio-start.browser.mjs /path/to/playwright/index.mjs http://127.0.0.1:4173/ webkit
 ```
 
-The regression checks that preset loads and file imports stay silent in Chromium under strict and permissive autoplay policies and in WebKit with a real `interrupted` context. It verifies speaker output and spectrum bars after explicit Start Audio, Play, or Hold Gate, and checks that loading a patch does not suspend running audio.
+The regression checks real speaker output and painted spectrum bars after selecting a factory or saved preset, without needing **Start Audio**. It also checks that preset selection respects transport, gates, and mute settings; that opening the menu, importing, saving, and editing settings do not enable audio; and that **Start Audio**, **Play**, and **Hold Gate** still work. It runs with strict and permissive autoplay in Chromium and with a real `interrupted` startup in WebKit.
 
 ## Sequencer audio regression (#39)
 

@@ -27,7 +27,7 @@ import { Label } from "./ui/label";
 import { Download, Upload, Save, FolderOpen, Trash2 } from "lucide-react";
 
 export const PresetManager: React.FC = () => {
-  const { modules, connections, loadPatch, patchLoadMessage } = useAudioContext();
+  const { modules, connections, loadPatch, patchLoadMessage, resumeContext } = useAudioContext();
   // Don't accept a preset before the sequencer exists.
   const canLoadPatch = Boolean(modules[SEQUENCER_ID]);
   const [presets, setPresets] = useState<Patch[]>(() => {
@@ -50,6 +50,12 @@ export const PresetManager: React.FC = () => {
     setShowTooltip(false);
     setLocalPreference({ key: "synth_tooltip_dismissed", value: "true" });
     window.dispatchEvent(new Event("load_tooltip_dismissed"));
+  };
+
+  const selectPreset = (preset: Patch) => {
+    // Resume in the menu selection gesture, not when the patch is applied later.
+    void resumeContext().catch((error) => console.error("Failed to resume audio:", error));
+    loadPatch(preset);
   };
 
   const savePatch = () => {
@@ -169,7 +175,7 @@ export const PresetManager: React.FC = () => {
             {defaultPresets.map((preset, i) => (
               <DropdownMenuItem
                 key={`factory-${i}`}
-                onClick={() => loadPatch(preset)}
+                onSelect={() => selectPreset(preset)}
                 className="focus:bg-zinc-900 focus:text-zinc-100 cursor-pointer"
               >
                 {preset.name}
@@ -188,7 +194,7 @@ export const PresetManager: React.FC = () => {
                 {presets.map((preset, i) => (
                   <DropdownMenuItem
                     key={i}
-                    onClick={() => loadPatch(preset)}
+                    onSelect={() => selectPreset(preset)}
                     className="focus:bg-zinc-900 focus:text-zinc-100 cursor-pointer"
                   >
                     {preset.name}
