@@ -47,14 +47,23 @@ async function withHeldRestore(test) {
       "gate.json",
       JSON.stringify({
         name: "Accepted with Gate",
-        modules: { sequencer: { bpm: 97 } },
+        modules: {
+          reverb: { style: "Plate" },
+          sequencer: {
+            version: 2,
+            bpm: 97,
+            tracks: { "osc-1": { loopLength: 4, steps: [{ kind: "note", pitch: 60 }] } },
+          },
+        },
         connections: [
           { sourceId: "sequencer", sourceNode: "gate", destId: "osc-1", destInput: "gate" },
         ],
       }),
     );
-    await waitForBpm(page, "97");
+    // Module settings apply now; BPM and the track only appear after the cable restore.
+    await reverbStyle(page, "Plate").waitFor();
     assert.equal(await gate(page).count(), 0, "hold wiring after the patch's parameters change");
+    assert.equal(await sequencer(page).count(), 0);
     await test(page);
   } finally {
     await page.close();
@@ -67,10 +76,22 @@ const gate = (page) =>
     exact: true,
   });
 const status = (page, text) => page.getByRole("status").filter({ hasText: text });
-const bpm = (page) => page.getByRole("spinbutton", { name: "BPM" });
-const waitForBpm = (page, value) =>
-  page.waitForFunction((value) => document.querySelector("#sequencer-bpm")?.value === value, value);
+const reverbStyle = (page, style) =>
+  page.getByRole("combobox", { name: "Reverb Style", exact: true }).filter({ hasText: style });
+const sequencer = (page) => page.getByRole("region", { name: "Sequencer", exact: true });
+const bpm = (page) => sequencer(page).getByRole("spinbutton", { name: "BPM", exact: true });
 const releaseRestores = (page) => page.evaluate(() => window.releaseRestores());
+
+async function assertDefaultTempo(page) {
+  assert.equal(await sequencer(page).count(), 0, "no track without a Sequencer cable");
+  // A fresh cable reveals the tempo without loading another patch that could reset it.
+  await page.getByRole("combobox", { name: "Source", exact: true }).click();
+  await page.getByRole("option", { name: "sequencer → gate", exact: true }).click();
+  await page.getByRole("combobox", { name: "Destination", exact: true }).click();
+  await page.getByRole("option", { name: "osc-1 gate", exact: true }).click();
+  await page.getByRole("button", { name: "Add Patch", exact: true }).click();
+  assert.equal(await bpm(page).inputValue(), "120");
+}
 
 async function importFile(page, name, text) {
   await page.locator('input[type="file"]').setInputFiles({
@@ -95,6 +116,13 @@ try {
       if (!finishReadFirst) await rejectFile();
       assert(await gate(page).isVisible());
       assert.equal(await bpm(page).inputValue(), "97");
+      const track = sequencer(page).getByRole("region", { name: "Oscillator 1", exact: true });
+      assert.equal(
+        await track.getByRole("combobox", { name: "Steps", exact: true }).textContent(),
+        "4",
+      );
+      assert(await track.getByRole("button", { name: "Step 1: C4", exact: true }).isVisible());
+      assert(await sequencer(page).getByRole("button", { name: "Play", exact: true }).isVisible());
       console.log(
         `PASS accepted Gate restore survives a ${finishReadFirst ? "rejected" : "pending"} import`,
       );
@@ -104,12 +132,13 @@ try {
   await withHeldRestore(async (page) => {
     await page.getByRole("button", { name: "Load", exact: true }).click();
     await page.getByRole("menuitem", { name: "Basic Patch", exact: true }).click();
-    await waitForBpm(page, "120");
+    await reverbStyle(page, "Room").waitFor();
     await releaseRestores(page);
     await page
       .getByRole("button", { name: "Remove cable from amp to speaker input", exact: true })
       .waitFor();
     assert.equal(await gate(page).count(), 0);
+    await assertDefaultTempo(page);
     console.log("PASS a newer accepted preset replaces the pending cable restore");
   });
 
@@ -119,16 +148,15 @@ try {
       "empty.json",
       JSON.stringify({ name: "Empty legacy patch", modules: {}, connections: [] }),
     );
-    await waitForBpm(page, "120");
+    await reverbStyle(page, "Room").waitFor();
     await releaseRestores(page);
     // Give React time to paint if a stale restore incorrectly added a cable.
     await page.evaluate(
       () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
     );
     assert.equal(await page.getByRole("button", { name: /^Remove cable from / }).count(), 0);
-    console.log(
-      "PASS an empty legacy load supersedes the pending cable restore and resets the pattern",
-    );
+    await assertDefaultTempo(page);
+    console.log("PASS an empty legacy load supersedes the pending cable and pattern restore");
   });
 } finally {
   await browser.close();
