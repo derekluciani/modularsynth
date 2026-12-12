@@ -75,9 +75,14 @@ const cable = (page, route) =>
   page.getByRole("button", { name: `Remove cable from ${route}`, exact: true });
 const randomPitch = (page) => cable(page, "random to osc-1 pitch");
 const sequenceGate = (page) => cable(page, "Sequencer → Gate to osc-1 gate");
-const sequencer = (page) => page.getByRole("region", { name: "Sequencer" });
+const sequencer = (page) => page.getByRole("region", { name: "Sequencer", exact: true });
 const play = (page) => sequencer(page).getByRole("button", { name: "Play", exact: true });
-const loop = (page) => sequencer(page).getByLabel("Loop Length");
+const stop = (page) => sequencer(page).getByRole("button", { name: "Stop", exact: true });
+const steps = (page) =>
+  sequencer(page)
+    .getByRole("region", { name: "Oscillator 1", exact: true })
+    .getByRole("combobox", { name: "Steps", exact: true });
+const playhead = (page) => sequencer(page).locator('[aria-current="step"]');
 const waiting = (page) =>
   page.getByRole("status").filter({ hasText: "Waiting to load “On The Run”" });
 const randomCard = (page) => page.locator('[data-slot="card"]').filter({ hasText: /^Random/ });
@@ -98,6 +103,20 @@ async function importPatch(page, patch, filename = "test-patch.json") {
 
 const openPatchBay = (page) =>
   page.getByRole("button", { name: "Connect modules", exact: true }).click();
+
+async function assertStoppedWithoutTracks(page) {
+  assert.equal(await sequencer(page).count(), 0, "the legacy preset has no Sequencer tracks");
+  // Reattach a track to inspect the transport and defaults without loading another patch.
+  await page.getByRole("combobox", { name: "Source", exact: true }).click();
+  await page.getByRole("option", { name: "sequencer → gate", exact: true }).click();
+  await page.getByRole("combobox", { name: "Destination", exact: true }).click();
+  await page.getByRole("option", { name: "osc-1 gate", exact: true }).click();
+  await page.getByRole("button", { name: "Add Patch", exact: true }).click();
+  await sequenceGate(page).waitFor();
+  assert.equal(await steps(page).textContent(), "16");
+  assert(await play(page).isVisible());
+  assert.equal(await playhead(page).count(), 0);
+}
 
 async function waitForRandomRegistration(page) {
   await page.getByRole("combobox", { name: "Source", exact: true }).click();
@@ -133,13 +152,14 @@ try {
     await openPatchBay(page);
     await sequenceGate(page).waitFor();
     await play(page).click();
-    await sequencer(page).locator('[aria-current="step"]').waitFor();
+    await playhead(page).waitFor();
 
     await load(page, "On The Run");
     await waiting(page).waitFor();
     assert(await sequenceGate(page).isVisible(), "pending load must preserve the current wiring");
-    assert.equal(await loop(page).inputValue(), "8", "pending load must preserve the pattern");
-    assert(await sequencer(page).getByRole("button", { name: "Stop", exact: true }).isVisible());
+    assert.equal(await steps(page).textContent(), "8", "pending load must preserve the pattern");
+    assert(await stop(page).isVisible());
+    assert(await playhead(page).isVisible());
     assert.equal(await randomPitch(page).count(), 0);
     await randomValue(page, "0.10 Hz").waitFor();
 
@@ -149,10 +169,8 @@ try {
     await randomValue(page, "14").waitFor();
     assert.equal(await page.getByRole("button", { name: /^Remove cable from / }).count(), 9);
     assert.equal(await sequenceGate(page).count(), 0);
-    assert.equal(await loop(page).inputValue(), "16");
-    assert.equal(await sequencer(page).locator('[aria-current="step"]').count(), 0);
-    assert(await play(page).isVisible(), "the applied legacy preset must stop the sequencer");
     assert.equal(await waiting(page).count(), 0);
+    await assertStoppedWithoutTracks(page);
     console.log(
       "PASS delayed Random registration restores On The Run state and its real pitch cable",
     );
@@ -170,7 +188,12 @@ try {
     });
     await importPatch(page, {
       name: "Newer patch with unknown modules and invalid ports",
-      modules: { random: { rate: 1.7, level: 2.5 }, constructor: {}, "not-installed": {} },
+      modules: {
+        sequencer: { version: 2 }, // Exercise port validation, not legacy cable filtering.
+        random: { rate: 1.7, level: 2.5 },
+        constructor: {},
+        "not-installed": {},
+      },
       connections: [
         connection("sequencer", "gate", "osc-1", "gate"),
         connection("constructor", "output", "random", "rate"),
@@ -241,7 +264,8 @@ try {
       await sequenceGate(page).isVisible(),
       "an older file read must not replace newer wiring",
     );
-    assert.equal(await loop(page).inputValue(), "8");
+    assert.equal(await steps(page).textContent(), "8");
+    assert(await play(page).isVisible());
     assert(await randomValue(page, "0.10 Hz").isVisible());
     console.log(
       "PASS explicit selections supersede both pending registration and a held file read",
@@ -255,7 +279,7 @@ try {
       await openPatchBay(page);
       await sequenceGate(page).waitFor();
       await play(page).click();
-      await sequencer(page).locator('[aria-current="step"]').waitFor();
+      await playhead(page).waitFor();
       await load(page, "On The Run");
       await waiting(page).waitFor();
       await release();
@@ -271,8 +295,9 @@ try {
         .filter({ hasText: "Could not load “On The Run”: Random audio is unavailable" })
         .waitFor();
       assert(await sequenceGate(page).isVisible(), "failure must keep the previous graph");
-      assert.equal(await loop(page).inputValue(), "8");
-      assert(await sequencer(page).getByRole("button", { name: "Stop", exact: true }).isVisible());
+      assert.equal(await steps(page).textContent(), "8");
+      assert(await stop(page).isVisible());
+      assert(await playhead(page).isVisible());
       assert.equal(await randomPitch(page).count(), 0);
       assert(await randomValue(page, "0.10 Hz").isVisible());
       const unavailable = randomCard(page).getByText(
@@ -283,14 +308,12 @@ try {
       await load(page, "Basic Patch");
       await cable(page, "amp to speaker input").waitFor();
       assert.equal(await sequenceGate(page).count(), 0);
-      assert.equal(await loop(page).inputValue(), "16");
-      assert(await play(page).isVisible());
-      assert.equal(await sequencer(page).locator('[aria-current="step"]').count(), 0);
       assert.equal(await page.getByRole("status").filter({ hasText: "Could not load" }).count(), 0);
       assert(
         await unavailable.isVisible(),
         "loading another preset must not hide the Random failure",
       );
+      await assertStoppedWithoutTracks(page);
       console.log(
         `PASS Random ${failure} failure rejects dependent patch without blocking another preset`,
       );
