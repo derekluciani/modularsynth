@@ -10,9 +10,8 @@ import {
   type Ref,
 } from "react";
 import { Usb } from "lucide-react";
-import { useMidiLearn } from "../midi/MidiLearnContext";
-import { createInputPreference } from "../midi/mapping-storage";
-import { MidiInputs } from "../midi/midi-inputs";
+import { useMidiSession } from "../midi/MidiSessionContext";
+import type { MidiSession } from "../midi/midi-session";
 import { targetName, type Target, type TargetId } from "../midi/parameter";
 import type { CcSource } from "../midi/cc";
 import { MidiProfileControls } from "./MidiProfileControls";
@@ -62,7 +61,7 @@ function isVisibleFocusTarget(element: Element | null): element is HTMLElement {
   );
 }
 
-function describeInput(state: ReturnType<MidiInputs["getSnapshot"]>) {
+function describeInput(state: ReturnType<MidiSession["inputs"]["getSnapshot"]>) {
   switch (state.kind) {
     case "inactive":
       return "";
@@ -111,7 +110,7 @@ export function MidiControls({
   children: ReactNode;
   trailingAction: ReactNode;
 }) {
-  const model = useMidiLearn();
+  const { inputs, learn: model } = useMidiSession();
   const panelId = useId();
   const inputId = useId();
   const targetId = useId();
@@ -125,13 +124,6 @@ export function MidiControls({
   const focusBeforeLearnFinish = useRef<Element | null>(null);
   const focusBeforeConflict = useRef<Element | null>(null);
   const [open, setOpen] = useState(false);
-  const [inputs] = useState(
-    () =>
-      new MidiInputs(
-        { select: model.selectInput, receive: model.receive },
-        createInputPreference(() => window.localStorage),
-      ),
-  );
   const inputState = useSyncExternalStore(inputs.subscribe, inputs.getSnapshot);
   const subscribeToLearn = useCallback(
     (notify: () => void) => {
@@ -175,7 +167,7 @@ export function MidiControls({
     if (original && !isVisibleFocusTarget(document.activeElement)) restoreLearnFocus(original);
   }, [learn.kind, restoreLearnFocus]);
   useEffect(() => {
-    const unsubscribeInputs = inputs.subscribe(() => {
+    return inputs.subscribe(() => {
       const state = inputs.getSnapshot();
       if (state.kind !== "ready") return;
       const focused = document.activeElement;
@@ -186,10 +178,6 @@ export function MidiControls({
         headerButton.current?.focus();
       else if (removed) inputTrigger.current?.focus();
     });
-    return () => {
-      unsubscribeInputs();
-      inputs.dispose();
-    };
   }, [inputs]);
   useLayoutEffect(() => {
     if (learn.kind === "choose-target") targetTrigger.current?.focus();

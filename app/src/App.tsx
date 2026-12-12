@@ -26,7 +26,7 @@ import { SpectrumAnalyzer } from "./components/SpectrumAnalyzer";
 import { PresetManager } from "./components/PresetManager";
 import { ThemeSelector } from "./components/ThemeSelector";
 import { MidiControls } from "./components/MidiControls";
-import { MidiLearnProvider } from "./midi/MidiLearnProvider";
+import { MidiSessionProvider } from "./midi/MidiSessionProvider";
 import { Button } from "./components/ui/button";
 import { Drawer, DrawerTrigger } from "./components/ui/drawer";
 
@@ -132,7 +132,7 @@ function App() {
 
   return (
     <AudioContextProvider>
-      <MidiLearnProvider>
+      <MidiSessionProvider>
         <Drawer open={patchBayOpen} onOpenChange={setPatchBayOpen}>
           <main
             inert={patchBayOpen && appCovered}
@@ -185,7 +185,7 @@ function App() {
             maxWidth={PATCH_DRAWER_WIDTH}
           />
         </Drawer>
-      </MidiLearnProvider>
+      </MidiSessionProvider>
     </AudioContextProvider>
   );
 }

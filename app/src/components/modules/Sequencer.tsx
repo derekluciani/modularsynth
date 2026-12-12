@@ -3,7 +3,7 @@ import { useEffect, useId, useState, useSyncExternalStore } from "react";
 import { isBpm } from "../../audio/sequencerPattern";
 import type { createSequencerTransport } from "../../audio/sequencerTransport";
 import { useAudioContext } from "../../context/AudioContext";
-import { useMidiLearn } from "../../midi/MidiLearnContext";
+import { useMidiLearn } from "../../midi/MidiSessionContext";
 import { registerSequencerActions } from "../../midi/sequencerActions";
 import { Button } from "../ui/button";
 import { Card, CardContent } from "../ui/card";
