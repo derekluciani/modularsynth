@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useMemo } from "react";
 import type { AudioModuleRegistryItem } from "../../audio/types";
-import { RANDOM_ID, RANDOM_LEVEL, RANDOM_OUTPUT, RANDOM_RATE } from "../../audio/patchLoad";
+import { RANDOM_ID, RANDOM_LEVEL, RANDOM_OUTPUT, RANDOM_RATE } from "../../audio/cableRules";
 import { useAudioContext } from "../../context/AudioContext";
 import { useAudioModule } from "../../audio/useAudioModule";
 import { logarithmicSlider } from "../../midi/parameter";

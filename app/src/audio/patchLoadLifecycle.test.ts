@@ -96,12 +96,22 @@ function setup() {
         suppress: vi.fn(),
       },
     },
-    "osc-2": rack("osc-2", "Oscillator"),
+    "osc-2": {
+      ...rack("osc-2", "Oscillator"),
+      sequencePorts: {
+        kind: "oscillator",
+        pitch: node.gain,
+        knobGain: node.gain,
+        gate: node.gain,
+        suppress: vi.fn(),
+      },
+    },
     sequencer: {
       ...rack("sequencer", "Sequencer"),
       sequencePorts: {
         kind: "source",
         connect({ id }) {
+          if (id === "osc-2") throw new Error("Audio attachment failed after preflight");
           transport.attach(id);
           return () => transport.detach(id);
         },
@@ -169,6 +179,7 @@ afterEach(() => {
 });
 
 it("stops and sets mute before the 50 ms cable restore, then loads only attached tracks before releasing output", () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
   const { lifecycle, releaseOutput, connect, transport, events } = setup();
   expect(connect(gate)).toBe(true);
   transport.play();

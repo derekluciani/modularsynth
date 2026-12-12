@@ -4,7 +4,7 @@ import { useAudioModule } from "../../audio/useAudioModule";
 import { linearSlider, logarithmicSlider } from "../../midi/parameter";
 import { useContinuousParameter } from "../../midi/useContinuousParameter";
 import { DEFAULT_PATCH } from "../../audio/defaultPatch";
-import { hasSequencePitch } from "../../audio/patching";
+import { hasSequencePitch } from "../../audio/cableRules";
 import { createOscillatorVoice } from "../../audio/sequencerAudio";
 import { Card, CardContent, CardHeader, CardTitle } from "../ui/card";
 import { Slider } from "../ui/slider";
