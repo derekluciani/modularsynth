@@ -1,7 +1,8 @@
 import { ADSR_ID } from "./adsr";
 import { DEFAULT_PATCH } from "./defaultPatch";
 import { parsePatch } from "./parsePatch";
-import { getModule, preparePatchLoad, RANDOM_ID, RANDOM_OUTPUT } from "./patchLoad";
+import { getModule } from "./cableRules";
+import { preparePatchLoad } from "./patchLoad";
 import { REVERB_ID } from "./reverb";
 import { RING_MOD_ID } from "./ringMod";
 import { SEQUENCER_ID } from "./sequencerPattern";
@@ -64,7 +65,7 @@ export function createPatchLoadLifecycle(ports: PatchLoadPorts) {
     if (!ringMod || !adsr || !reverb) return;
     const prepared = preparePatchLoad(patch, modules);
     if (prepared.kind === "waiting") return;
-    if (prepared.needsRandomAudio) {
+    if (prepared.randomAudio !== "unused") {
       if (randomWorklet === "failed") {
         finishRequest(
           `Could not load “${patch.name}”: Random audio is unavailable. Choose another patch or reload to retry.`,
@@ -72,8 +73,7 @@ export function createPatchLoadLifecycle(ports: PatchLoadPorts) {
         return;
       }
       // Worklet readiness can arrive before Random registers its live ports.
-      if (randomWorklet !== "ready" || !getModule(modules, RANDOM_ID)?.outputs[RANDOM_OUTPUT])
-        return;
+      if (randomWorklet !== "ready" || prepared.randomAudio === "dormant") return;
     }
 
     cancelRestore();

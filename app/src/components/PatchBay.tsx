@@ -1,21 +1,16 @@
 import { useRef, useState, type RefObject } from "react";
 import { useAudioContext } from "../context/AudioContext";
 import {
-  allowsCable,
-  enumCableError,
-  getEnumPort,
-  isControlInput,
-  SEQUENCE_INPUTS,
+  discoverPatchSources,
+  discoverPatchDestinations,
+  getModule,
+  inspectCable,
+  SEQUENCE_PITCH_INPUT,
   SEQUENCE_OUTPUTS,
-} from "../audio/patching";
-import {
-  ADSR_ENVELOPE_OUT,
-  ADSR_GATE_IN,
-  ADSR_ID,
-  ADSR_NAME,
-  AMP_ENVELOPE_IN,
-} from "../audio/adsr";
-import { SEQUENCER_ID } from "../audio/sequencerPattern";
+  type EnumCableRejection,
+} from "../audio/cableRules";
+import { ADSR_GATE_IN, ADSR_ID, ADSR_NAME, AMP_ENVELOPE_IN } from "../audio/adsr";
+import { oscillatorLabel, SEQUENCER_ID } from "../audio/sequencerPattern";
 import { RING_MOD_ID, RING_MOD_INPUTS, RING_MOD_NAME } from "../audio/ringMod";
 import { REVERB_ID, REVERB_INPUT, REVERB_NAME } from "../audio/reverb";
 import { DrawerClose, DrawerContent, DrawerTitle } from "./ui/drawer";
@@ -42,16 +37,23 @@ import {
   AlertDialogTitle,
 } from "./ui/alert-dialog";
 
-const sequenceInputs = Object.entries(SEQUENCE_INPUTS);
-const sequenceOutputs = SEQUENCE_OUTPUTS;
 const enumCableMessages = {
   "unsupported-source": "Shape and Type can only be modulated by LFO or Random outputs.",
   occupied: "Remove the existing cable from this destination first.",
   loop: "LFO Shape modulation cannot form a loop.",
-} satisfies Record<NonNullable<ReturnType<typeof enumCableError>>, string>;
+} satisfies Record<EnumCableRejection, string>;
 const sourceLabel = (id: string, port: string) => {
-  if (id === SEQUENCER_ID)
-    return `Sequencer → ${sequenceOutputs.find(([name]) => name === port)?.[1] ?? port}`;
+  if (id === SEQUENCER_ID) {
+    const output = SEQUENCE_OUTPUTS.find(({ name }) => name === port);
+    if (!output) return `Sequencer → ${port}`;
+    const label =
+      output.kind === "track-gate"
+        ? `${oscillatorLabel(output.track)} Gate`
+        : output.output === "pitch"
+          ? "Pitch"
+          : "Gate";
+    return `Sequencer → ${label}`;
+  }
   if (id === RING_MOD_ID) return `${RING_MOD_NAME} → Audio Out`;
   if (id === REVERB_ID) return `${REVERB_NAME} → Audio Out`;
   if (id === ADSR_ID) return `${ADSR_NAME} → Envelope Out`;
@@ -114,94 +116,60 @@ export function PatchBay({
     destInput: string;
   } | null>(null);
 
-  const sourceOptions = Object.values(modules).flatMap((mod) => {
-    const names =
-      mod.sequencePorts?.kind === "source"
-        ? sequenceOutputs.map(([name]) => name)
-        : mod.envelopeOutput
-          ? [ADSR_ENVELOPE_OUT]
-          : Object.keys(mod.outputs);
-    return names.map((node) => ({
+  const sourceOptions = Object.values(modules).flatMap((mod) =>
+    discoverPatchSources(mod).map((node) => ({
       id: mod.id,
       node,
       label: menuLabel({
         id: mod.id,
         name: mod.id === REVERB_ID ? REVERB_NAME : sourceLabel(mod.id, node),
       }),
+    })),
+  );
+
+  const destinationsFor = (source: string, destId: string) => {
+    const dest = getModule(modules, destId);
+    if (!dest) return [];
+    if (!source) return discoverPatchDestinations(dest, undefined);
+    const [sourceId, name] = source.split(":");
+    const module = getModule(modules, sourceId);
+    return discoverPatchDestinations(dest, module ? { module, name } : null);
+  };
+  const destinationOptions = Object.keys(modules).flatMap((id) => {
+    const ports = destinationsFor(selectedSourceId, id);
+    const singleModulePort = ports.filter(({ group }) => group === "module").length === 1;
+    return ports.map(({ name: input, group, isEnum }) => ({
+      id,
+      input,
+      group,
+      isEnum,
+      label: menuLabel({
+        id,
+        name: destinationName(id, input),
+        // Keep the short legacy labels for existing single-input modules.
+        port:
+          group === "module" && singleModulePort && id !== REVERB_ID
+            ? undefined
+            : input === SEQUENCE_PITCH_INPUT
+              ? "Sequence Pitch"
+              : destinationPortLabel(id, input),
+      }),
     }));
   });
-
-  const canSelectDestination = (source: string, destId: string, destInputName: string) => {
-    const [sourceId, sourceNodeName] = source.split(":");
-    const sourceModule = modules[sourceId];
-    const destModule = modules[destId];
-    if (
-      destModule &&
-      getEnumPort(destModule)?.name === destInputName &&
-      sourceModule?.type !== "ADSR"
-    )
-      return true;
-    if (!sourceModule)
-      return (
-        !source &&
-        (!isControlInput(destInputName) ||
-          destInputName === ADSR_GATE_IN ||
-          destInputName === AMP_ENVELOPE_IN)
-      );
-    return !!destModule && allowsCable({ sourceModule, sourceNodeName, destModule, destInputName });
-  };
-  const hasDestination = canSelectDestination(selectedSourceId, selectedDestId, selectedDestInput);
-  const destInputs = Object.entries(modules)
-    .flatMap(([modId, mod]) => {
-      const paramKeys = new Set(Object.keys(mod.params));
-      // Only include inputs that are NOT in params (i.e. pure audio inputs)
-      const audioInputs = Object.keys(mod.inputs).filter((k) => !paramKeys.has(k));
-
-      return audioInputs.map((inputName) => ({
-        id: modId,
-        input: inputName,
-        // Keep the short legacy labels for existing single-input modules.
-        label: menuLabel({
-          id: modId,
-          name: destinationName(modId, inputName),
-          port:
-            audioInputs.length === 1 && modId !== REVERB_ID
-              ? undefined
-              : destinationPortLabel(modId, inputName),
-        }),
-      }));
-    })
-    .filter(({ id, input }) => canSelectDestination(selectedSourceId, id, input));
-
-  const destParams = Object.entries(modules)
-    .flatMap(([modId, mod]) => {
-      const enumPort = getEnumPort(mod);
-      return [
-        ...Object.keys(mod.params).map((name) => [name, name]),
-        ...(mod.sequencePorts?.kind === "oscillator" ? sequenceInputs : []),
-        ...(enumPort ? [[enumPort.name, enumPort.label]] : []),
-        ...(mod.envelopeGateInput
-          ? [[ADSR_GATE_IN, destinationPortLabel(modId, ADSR_GATE_IN)]]
-          : []),
-        ...(mod.envelopeInput
-          ? [[AMP_ENVELOPE_IN, destinationPortLabel(modId, AMP_ENVELOPE_IN)]]
-          : []),
-      ].map(([input, label]) => ({
-        id: modId,
-        input,
-        label: menuLabel({ id: modId, name: destinationName(modId, input), port: label }),
-      }));
-    })
-    .filter(({ id, input }) => canSelectDestination(selectedSourceId, id, input));
+  const selectedDestination = destinationOptions.find(
+    ({ id, input }) => id === selectedDestId && input === selectedDestInput,
+  );
+  const destInputs = destinationOptions.filter(({ group }) => group === "module");
+  const destParams = destinationOptions.filter(({ group }) => group === "parameter");
 
   const handleConnect = () => {
-    if (!selectedSourceId || !selectedDestId || !selectedDestInput || !hasDestination) return;
+    if (!selectedSourceId || !selectedDestination) return;
 
     const [sourceId, sourceNode] = selectedSourceId.split(":");
-    const sourceModule = modules[sourceId];
-    const destModule = modules[selectedDestId];
+    const sourceModule = getModule(modules, sourceId);
+    const destModule = getModule(modules, selectedDestId);
     if (!sourceModule || !destModule) return;
-    const enumError = enumCableError(
+    const route = inspectCable(
       {
         sourceModule,
         sourceNodeName: sourceNode,
@@ -210,22 +178,22 @@ export function PatchBay({
       },
       connections,
     );
-    if (enumError) {
-      setAlertContent({
-        title: "Patch not added",
-        description: enumCableMessages[enumError],
-        blocking: true,
-      });
-      setIsAlertOpen(true);
+    if (route.kind !== "ready") {
+      if (route.kind === "rejected" && route.reason !== "incompatible") {
+        setAlertContent({
+          title: "Patch not added",
+          description: enumCableMessages[route.reason],
+          blocking: true,
+        });
+        setIsAlertOpen(true);
+      }
       return;
     }
 
     // Check for risky connections
     const isOscSource = sourceId.startsWith("osc-");
     const isAmpOrSpeakerDest = selectedDestId === "amp" || selectedDestId === "speaker";
-    const isAudioInput = destInputs.some(
-      (d) => d.id === selectedDestId && d.input === selectedDestInput,
-    ); // Ensure it's an audio input, not a param
+    const isAudioInput = selectedDestination.group === "module";
 
     const isLfoOrRandomSource = sourceId.startsWith("lfo-") || sourceId === "random";
     const isGainParamDest = ["gain", "level", "volume"].includes(selectedDestInput);
@@ -288,10 +256,10 @@ export function PatchBay({
     setSelectedDestInput("");
   };
 
-  const selectedDest = modules[selectedDestId];
-  const isEnumPatch = !!selectedDest && getEnumPort(selectedDest)?.name === selectedDestInput;
   const isSelfPatch =
-    !isEnumPatch && selectedDestId !== "" && selectedSourceId.split(":")[0] === selectedDestId;
+    !selectedDestination?.isEnum &&
+    selectedDestId !== "" &&
+    selectedSourceId.split(":")[0] === selectedDestId;
 
   return (
     <DrawerContent
@@ -323,7 +291,11 @@ export function PatchBay({
               value={selectedSourceId}
               onValueChange={(val) => {
                 setSelectedSourceId(val);
-                if (!canSelectDestination(val, selectedDestId, selectedDestInput)) {
+                if (
+                  !destinationsFor(val, selectedDestId).some(
+                    ({ name }) => name === selectedDestInput,
+                  )
+                ) {
                   setSelectedDestId("");
                   setSelectedDestInput("");
                 }
@@ -392,7 +364,7 @@ export function PatchBay({
           <Button
             ref={addButton}
             onClick={handleConnect}
-            disabled={!selectedSourceId || !selectedDestId || !hasDestination || isSelfPatch}
+            disabled={!selectedSourceId || !selectedDestination || isSelfPatch}
             className="bg-zinc-100 text-zinc-900 hover:bg-zinc-200"
           >
             Add Patch
@@ -429,8 +401,11 @@ export function PatchBay({
                     </span>
                     <span className="text-zinc-400 text-xs">
                       (
-                      {sequenceInputs.find(([name]) => name === conn.destInputName)?.[1] ??
-                        destinationPortLabel(conn.destModuleId, conn.destInputName)}
+                      {conn.destInputName === SEQUENCE_PITCH_INPUT
+                        ? "Sequence Pitch"
+                        : conn.destInputName === "gate"
+                          ? "Gate"
+                          : destinationPortLabel(conn.destModuleId, conn.destInputName)}
                       )
                     </span>
                   </div>

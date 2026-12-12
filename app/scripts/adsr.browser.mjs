@@ -1,6 +1,7 @@
-// Run against Vite with Playwright Chromium, or pass `webkit` for layout and motion checks.
+// Run against Vite dev or production preview with Playwright Chromium, or pass `webkit` for layout and motion checks.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { serveOfflineAudioModule } from "./offline-audio-module.mjs";
 
 const [playwright, url = "http://127.0.0.1:5173/", engine = "chromium"] = process.argv.slice(2);
 assert(["chromium", "webkit"].includes(engine));
@@ -68,7 +69,7 @@ async function checkLayout() {
     const page = await browser.newPage({ viewport: { ...viewport, width } });
     try {
       await page.goto(url);
-      assert(await page.locator("main > header").getByText("v2.9", { exact: true }).isVisible());
+      await page.locator("main > header").getByText("v3.0", { exact: true }).waitFor();
       const gate = hold(page);
       const title = envelopeTitle(page);
       const header = slot(page, "card-header").filter({ has: title });
@@ -109,10 +110,14 @@ async function checkLayout() {
       });
       assert(themeBox && creditBox && footerBox);
       near(footerBox.y - lastCardBottom, moduleGap, "Footer top gap matches the module card gap");
-      near(themeBox.x, contentEdges.left, "Theme selector aligns with the main's left edge");
-      near(right(creditBox), contentEdges.right, "Credit aligns with the main's right edge");
-      near(midY(themeBox), midY(creditBox), "Theme selector and credit share one row");
-      assert(right(themeBox) < creditBox.x, "Footer controls must not overlap");
+      const contentCenter = (contentEdges.left + contentEdges.right) / 2;
+      near(themeBox.x + themeBox.width / 2, contentCenter, "Theme selector is centered");
+      near(creditBox.x + creditBox.width / 2, contentCenter, "Credit is centered");
+      near(
+        creditBox.y - themeBox.y - themeBox.height,
+        moduleGap,
+        "Credit sits below the theme selector without overlap",
+      );
       assert(await footer.evaluate((el) => el.scrollWidth === el.clientWidth));
       assert(
         await page.evaluate(() => {
@@ -129,7 +134,7 @@ async function checkLayout() {
     }
   }
   console.log(
-    `PASS ${engine} v2.9, Envelope header and hint, and footer at 1440px, 550px and 320px`,
+    `PASS ${engine} v3.0, Envelope header and hint, and stacked footer at 1440px, 550px and 320px`,
   );
 }
 
@@ -174,7 +179,8 @@ async function checkHover({ blockedStorage }) {
 }
 
 async function checkDrawerOcclusion() {
-  const page = await browser.newPage({ viewport: { width: 768, height: 900 } });
+  // With the current rack packing, Envelope falls behind the nonmodal drawer at 1024px.
+  const page = await browser.newPage({ viewport: { width: 1024, height: 900 } });
   try {
     await page.goto(url);
     const gate = hold(page);
@@ -391,7 +397,7 @@ async function checkAdsr() {
   const titles = await page.locator('[data-slot="card-title"]').allTextContents();
   assert.equal(titles.filter((title) => title === "Envelope").length, 1);
   const index = titles.indexOf("Envelope");
-  assert.deepEqual(titles.slice(index - 1, index + 2), ["LFO 3", "Envelope", "Amp"]);
+  assert.deepEqual(titles.slice(index - 1, index + 3), ["LFO 3", "Envelope", "Ring Mod", "Amp"]);
   const card = page.locator('[data-slot="card"]').filter({ has: gate });
   assert.deepEqual(
     await card
@@ -667,18 +673,23 @@ async function checkAdsr() {
   await checkDrawerOcclusion();
   await checkTouch();
   console.log(
-    "PASS hover-first hint, 768px nonmodal drawer occlusion, reload and denied-storage fallback, touch release and cancellation",
+    "PASS hover-first hint, 1024px nonmodal drawer occlusion, reload and denied-storage fallback, touch release and cancellation",
   );
-  await page.evaluate(async () => {
-    await (await import("/src/audio/adsr.browser.ts")).runAdsrAudioRegression();
-    await (await import("/src/audio/sequencer.browser.ts")).runSequencerRegression();
-  });
+  const adsrModule = await serveOfflineAudioModule(page, "adsr.browser");
+  const sequencerModule = await serveOfflineAudioModule(page, "sequencer.browser");
+  await page.evaluate(
+    async ({ adsrModule, sequencerModule }) => {
+      await (await import(adsrModule)).runAdsrAudioRegression();
+      await (await import(sequencerModule)).runSequencerRegression();
+    },
+    { adsrModule, sequencerModule },
+  );
   console.log("PASS ADSR and existing Sequencer OfflineAudioContext regressions");
-  await page.evaluate(async () => {
+  await page.evaluate(async (adsrModule) => {
     // Exercise the fallback for engines that don't implement cancelAndHoldAtTime.
     delete AudioParam.prototype.cancelAndHoldAtTime;
-    await (await import("/src/audio/adsr.browser.ts")).runAdsrAudioRegression();
-  });
+    await (await import(adsrModule)).runAdsrAudioRegression();
+  }, adsrModule);
   console.log("PASS ADSR OfflineAudioContext with cancel-and-hold unavailable");
 }
 

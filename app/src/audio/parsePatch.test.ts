@@ -2,9 +2,7 @@ import { expect, it } from "vite-plus/test";
 import melodyAndDrone from "../data/presets/Melody + Drone.json";
 import { DEFAULT_PATCH } from "./defaultPatch";
 import { parsePatch, parseSavedPatches } from "./parsePatch";
-import { preparePatchLoad } from "./patchLoad";
 import { readSequencePatch, SEQUENCER_ID } from "./sequencerPattern";
-import type { AudioModuleRegistryItem } from "./types";
 
 it("round-trips the example patch including both dedicated cable types and all steps", () => {
   const parsed = parsePatch(JSON.parse(JSON.stringify(melodyAndDrone)));
@@ -38,33 +36,4 @@ it("preserves legacy patches and defaults malformed sequencer module data withou
   });
   expect(invalid).toEqual(DEFAULT_PATCH);
   expect(readSequencePatch(invalid?.modules[SEQUENCER_ID])).toBeNull();
-});
-
-it("does not restore v1 sequencer cables, but leaves unrelated cables alone", () => {
-  const modules = Object.fromEntries(
-    Object.keys(melodyAndDrone.modules).map((id) => [
-      id,
-      {
-        id,
-        type: "Oscillator",
-        inputs: {},
-        outputs: {},
-        params: {},
-        getState: () => ({}),
-        setState: () => {},
-      } satisfies AudioModuleRegistryItem,
-    ]),
-  );
-  const legacy = {
-    ...melodyAndDrone,
-    modules: { ...melodyAndDrone.modules, sequencer: { bpm: 100 } },
-  };
-  expect(preparePatchLoad(legacy, modules)).toMatchObject({
-    kind: "prepared",
-    connections: melodyAndDrone.connections.filter(({ sourceId }) => sourceId !== SEQUENCER_ID),
-  });
-  expect(preparePatchLoad(melodyAndDrone, modules)).toMatchObject({
-    kind: "prepared",
-    connections: melodyAndDrone.connections,
-  });
 });

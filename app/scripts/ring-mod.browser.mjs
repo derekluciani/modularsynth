@@ -1,6 +1,7 @@
-// Run against the Vite dev server with Playwright Chromium installed (see README).
+// Run against Vite dev or production preview with Playwright Chromium installed (see README).
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { serveOfflineAudioModule } from "./offline-audio-module.mjs";
 
 const [playwright, url = "http://127.0.0.1:5173/"] = process.argv.slice(2);
 const { chromium } = await import(playwright ?? "playwright");
@@ -395,10 +396,11 @@ try {
   }
   console.log("PASS partial Ring Mod settings use defaults only for missing values");
 
-  const { cases, maxJump } = await page.evaluate(async () => {
-    const { runRingModRegression } = await import("/src/audio/ringMod.browser.ts");
+  const offlineModule = await serveOfflineAudioModule(page, "ringMod.browser");
+  const { cases, maxJump } = await page.evaluate(async (offlineModule) => {
+    const { runRingModRegression } = await import(offlineModule);
     return runRingModRegression();
-  });
+  }, offlineModule);
   assert.deepEqual(errors, [], "Unexpected browser errors");
   console.log(
     `PASS OfflineAudioContext: ${cases.join(", ")}; max transition sample jump ${maxJump.toFixed(5)}`,

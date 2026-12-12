@@ -1,10 +1,11 @@
-// With the app running and Chromium installed by Playwright:
-// node scripts/patch-cable-restore.browser.mjs /path/to/playwright/index.mjs [app-url]
+// With the app running and Chromium or WebKit installed by Playwright:
+// node scripts/patch-cable-restore.browser.mjs /path/to/playwright/index.mjs [app-url] [engine]
 import assert from "node:assert/strict";
 
-const [playwright, url = "http://127.0.0.1:41738/"] = process.argv.slice(2);
-const { chromium } = await import(playwright ?? "playwright");
-const browser = await chromium.launch();
+const [playwright, url = "http://127.0.0.1:41738/", engine = "chromium"] = process.argv.slice(2);
+assert(["chromium", "webkit"].includes(engine));
+const engines = await import(playwright ?? "playwright");
+const browser = await engines[engine].launch();
 
 async function withHeldRestore(test) {
   const page = await browser.newPage({ viewport: { width: 1920, height: 900 } });

@@ -8,8 +8,8 @@ import type {
   RandomWorklet,
   SerializedConnection,
 } from "../audio/types";
-import { createPatchConnections, hasSequencePitch } from "../audio/patching";
-import { getModule, RANDOM_RATE } from "../audio/patchLoad";
+import { createPatchConnections } from "../audio/patching";
+import { getModule, hasSequencePitch, RANDOM_RATE } from "../audio/cableRules";
 import { createPatchLoadLifecycle } from "../audio/patchLoadLifecycle";
 import { createSequencerAudio } from "../audio/sequencerAudio";
 import { SEQUENCER_ID } from "../audio/sequencerPattern";

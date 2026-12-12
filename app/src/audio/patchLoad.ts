@@ -1,21 +1,12 @@
 import { ADSR_ID } from "./adsr";
+import { cableEndpoints, getModule, inspectCable } from "./cableRules";
 import { DEFAULT_PATCH } from "./defaultPatch";
-import { allowsCable, cableEndpoints, enumCableError, getEnumPort } from "./patching";
 import { SEQUENCER_ID } from "./sequencerPattern";
 import { RING_MOD_ID } from "./ringMod";
 import { REVERB_ID } from "./reverb";
 import type { AudioModuleRegistryItem, Patch, SerializedConnection } from "./types";
 
-export const RANDOM_ID = "random";
-export const RANDOM_OUTPUT = "output";
-export const RANDOM_RATE = "rate";
-export const RANDOM_LEVEL = "level";
-
 type Modules = Record<string, AudioModuleRegistryItem>;
-
-export function getModule(modules: Modules, id: string) {
-  return Object.hasOwn(modules, id) ? modules[id] : undefined;
-}
 
 function isKnownModule(modules: Modules, id: string) {
   // Older patches omit some fixed rack modules.
@@ -29,31 +20,13 @@ function isKnownModule(modules: Modules, id: string) {
   );
 }
 
-function usesRandomAudio(cable: SerializedConnection, modules: Modules) {
-  const { sourceId, sourceNode, destId, destInput } = cable;
-  const sourceModule = getModule(modules, sourceId);
-  const destModule = getModule(modules, destId);
-  if (
-    !sourceModule ||
-    !destModule ||
-    !allowsCable({ sourceModule, sourceNodeName: sourceNode, destModule, destInputName: destInput })
-  )
-    return false;
-
-  const hasOutput =
-    sourceId === RANDOM_ID
-      ? sourceNode === RANDOM_OUTPUT
-      : Object.hasOwn(sourceModule.outputs, sourceNode);
-  const hasInput =
-    destId === RANDOM_ID
-      ? destInput === RANDOM_RATE || destInput === RANDOM_LEVEL
-      : Object.hasOwn(destModule.inputs, destInput) || Object.hasOwn(destModule.params, destInput);
-  return hasOutput && hasInput;
-}
-
 type PatchPreparation =
   | { kind: "waiting" }
-  | { kind: "prepared"; connections: SerializedConnection[]; needsRandomAudio: boolean };
+  | {
+      kind: "prepared";
+      connections: SerializedConnection[];
+      randomAudio: "unused" | "dormant" | "ready";
+    };
 
 export function preparePatchLoad(patch: Patch, modules: Modules): PatchPreparation {
   const connections = patch.connections.filter(
@@ -69,31 +42,27 @@ export function preparePatchLoad(patch: Patch, modules: Modules): PatchPreparati
   }
   if ([...required].some((id) => !getModule(modules, id))) return { kind: "waiting" };
 
-  // Random registers its controls even before it has any live audio ports.
-  let needsRandomAudio = false;
-  const acceptedEnums: ReturnType<typeof cableEndpoints>[] = [];
+  // Restore builds a fresh graph. Validate in wire order against routes already accepted here,
+  // including valid dormant cables that will attach once Random has registered its audio ports.
+  let randomAudio: "unused" | "dormant" | "ready" = "unused";
+  const accepted: ReturnType<typeof cableEndpoints>[] = [];
   const usableConnections = connections.filter((cable) => {
     const { sourceId, sourceNode, destId, destInput } = cable;
     const sourceModule = getModule(modules, sourceId);
     const destModule = getModule(modules, destId);
-    if (sourceModule && destModule && getEnumPort(destModule)?.name === destInput) {
-      const ports = {
-        sourceModule,
-        sourceNodeName: sourceNode,
-        destModule,
-        destInputName: destInput,
-      };
-      if (enumCableError(ports, acceptedEnums)) return false;
-      const randomSource = sourceId === RANDOM_ID;
-      if (!randomSource && !Object.hasOwn(sourceModule.outputs, sourceNode)) return false;
-      if (randomSource) needsRandomAudio = true;
-      acceptedEnums.push(cableEndpoints(ports));
-      return true;
-    }
-    if (sourceId !== RANDOM_ID && destId !== RANDOM_ID) return true;
-    if (!usesRandomAudio(cable, modules)) return false;
-    needsRandomAudio = true;
+    if (!sourceModule || !destModule) return false;
+    const ports = {
+      sourceModule,
+      sourceNodeName: sourceNode,
+      destModule,
+      destInputName: destInput,
+    };
+    const route = inspectCable(ports, accepted);
+    if (route.kind === "rejected") return false;
+    if (route.kind === "dormant") randomAudio = "dormant";
+    else if (randomAudio === "unused" && route.usesRandomAudio) randomAudio = "ready";
+    accepted.push(cableEndpoints(ports));
     return true;
   });
-  return { kind: "prepared", connections: usableConnections, needsRandomAudio };
+  return { kind: "prepared", connections: usableConnections, randomAudio };
 }
