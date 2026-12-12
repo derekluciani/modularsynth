@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { createParameterControl, type ParameterOptions } from "./parameter";
-import { useMidiLearn } from "./MidiLearnContext";
+import { useMidiLearn } from "./MidiSessionContext";
 
 // The module owns this state. Screen, MIDI and patch values all use its existing audio effects.
 export function useContinuousParameter(options: ParameterOptions, initialValue: number) {

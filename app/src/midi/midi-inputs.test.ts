@@ -1,37 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { MidiInputs } from "./midi-inputs";
-import { MidiLearn } from "./midi-learn";
-import { createInputPreference, createMappingStorage } from "./mapping-storage";
-import { createParameterControl, linearSlider } from "./parameter";
-
-function fakePort(id: string) {
-  let listener: ((event: { data: Uint8Array }) => void) | null = null;
-  const port = {
-    id,
-    name: `Controller ${id}`,
-    state: "connected",
-    connection: "closed",
-    get onmidimessage() {
-      return listener;
-    },
-    set onmidimessage(handler) {
-      listener = handler;
-      if (handler) this.connection = "open"; // Setting the handler implicitly opens the port.
-    },
-    open: vi.fn(() => {
-      port.connection = "open";
-      return Promise.resolve();
-    }),
-    close: vi.fn(() => {
-      port.connection = "closed";
-      return Promise.resolve();
-    }),
-    send(data: Uint8Array) {
-      if (this.connection === "open") listener?.({ data });
-    },
-  };
-  return port;
-}
+import { createInputPreference } from "./mapping-storage";
+import { fakePort } from "./midi-test-fixtures";
 
 function deferred() {
   let resolve: (() => void) | undefined;
@@ -49,99 +19,6 @@ const preference = (id: string | null = null) =>
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Web MIDI input lifecycle", () => {
-  it("opens only on request and reconnects the selected port after unplug without accepting stale messages", async () => {
-    const first = fakePort("a");
-    const second = fakePort("b");
-    const ports = new Map([
-      [first.id, first],
-      [second.id, second],
-    ]);
-    const access = Object.assign(new EventTarget(), { inputs: ports });
-    const requestMIDIAccess = vi.fn(() => Promise.resolve(access));
-    vi.stubGlobal("navigator", { requestMIDIAccess });
-    const browser = { getItem: () => null, setItem: vi.fn() };
-    const model = new MidiLearn(createMappingStorage(() => browser));
-    const changed = vi.fn();
-    const level = createParameterControl({
-      options: {
-        moduleId: "osc-1",
-        moduleName: "Oscillator 1",
-        parameterId: "level",
-        label: "Level",
-        scale: linearSlider({ min: 0, max: 1, step: 0.01 }),
-      },
-      initialValue: 0.5,
-      setValue: changed,
-    });
-    const unregister = model.register(level);
-    const inputs = new MidiInputs(
-      { select: model.selectInput, receive: model.receive },
-      preference(),
-    );
-    try {
-      expect(requestMIDIAccess).not.toHaveBeenCalled();
-      await inputs.enable();
-      expect(requestMIDIAccess).toHaveBeenCalledExactlyOnceWith({ sysex: false });
-      expect(inputs.getSnapshot()).toMatchObject({
-        kind: "ready",
-        selection: { kind: "none" },
-        inputs: [{ id: "a" }, { id: "b" }],
-      });
-      expect(first.onmidimessage).toBeNull();
-      await inputs.select("a");
-      const stale = first.onmidimessage;
-      expect(stale).toBeTypeOf("function");
-      expect(second.onmidimessage).toBeNull();
-      model.start();
-      model.choose(level.target.id);
-      stale?.(message);
-      expect(model.getSnapshot().assignments).toHaveLength(1);
-      expect(changed).not.toHaveBeenCalled();
-      await inputs.select("b");
-      expect(first.onmidimessage).toBeNull();
-      expect(first.close).toHaveBeenCalledOnce();
-      expect(second.onmidimessage).toBeTypeOf("function");
-      model.start();
-      model.choose(level.target.id);
-      stale?.(message);
-      expect(model.getSnapshot().learn.kind).toBe("capture");
-      second.state = "disconnected";
-      access.dispatchEvent(statechange);
-      expect(second.onmidimessage).toBeNull();
-      expect(model.getSnapshot().learn.kind).toBe("idle");
-      expect(inputs.getSnapshot()).toMatchObject({
-        selection: { kind: "waiting" },
-        inputs: [{ id: "a" }],
-      });
-      second.state = "connected";
-      access.dispatchEvent(statechange);
-      expect(inputs.getSnapshot()).toMatchObject({
-        selection: { kind: "opening", input: { id: "b" } },
-        inputs: [{ id: "a" }, { id: "b" }],
-      });
-      await vi.waitFor(() => expect(second.onmidimessage).toBeTypeOf("function"));
-      expect(first.onmidimessage).toBeNull();
-      await inputs.select("a");
-      stale?.(message); // An earlier listener on the same port cannot send into a new selection.
-      expect(changed).not.toHaveBeenCalled();
-      const current = first.onmidimessage;
-      current?.(message);
-      expect(changed).toHaveBeenCalledExactlyOnceWith(0.5);
-      inputs.dispose();
-      expect(first.onmidimessage).toBeNull();
-      await Promise.resolve();
-      expect(first.close).toHaveBeenCalledTimes(2);
-      ports.clear();
-      access.dispatchEvent(statechange);
-      expect(inputs.getSnapshot()).toEqual({ kind: "inactive" });
-      current?.(message);
-      expect(changed).toHaveBeenCalledOnce();
-    } finally {
-      inputs.dispose();
-      unregister();
-    }
-  });
-
   it("waits for a delayed close before reopening the same port on A→B→A", async () => {
     const first = fakePort("a");
     const second = fakePort("b");

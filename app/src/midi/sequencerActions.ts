@@ -7,7 +7,7 @@ export function registerSequencerActions({
   model,
   sequencer,
 }: {
-  model: MidiLearn;
+  model: Pick<MidiLearn, "register">;
   sequencer: Pick<ReturnType<typeof createSequencerTransport>, "play" | "stop">;
 }) {
   const register = (parameterId: string, label: string, activate: () => void) =>

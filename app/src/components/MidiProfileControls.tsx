@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from "react";
-import { useMidiLearn } from "../midi/MidiLearnContext";
+import { useMidiLearn } from "../midi/MidiSessionContext";
 import { DEFAULT_PROFILE_ID } from "../midi/mapping-storage";
 import type { ProfileSelection } from "../midi/midi-learn";
 import { Button } from "./ui/button";
