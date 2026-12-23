@@ -128,6 +128,10 @@ function StepDestinations({
                 checked={locked || (!outsideLoop && additionalSteps.has(index))}
                 disabled={locked || outsideLoop}
                 aria-description={locked ? "The opened step is always included." : undefined}
+                onKeyDown={(event) => {
+                  // Enter on a checkbox can implicitly activate the form's Save button.
+                  if (event.key === "Enter") event.preventDefault();
+                }}
                 onChange={() => onToggle(index)}
               />
               <span

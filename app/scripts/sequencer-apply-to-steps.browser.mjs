@@ -149,7 +149,8 @@ try {
   await save.click();
   await dialogElement.waitFor({ state: "detached" });
   expected.tracks["osc-1"].steps[1] = { kind: "note", pitch: 62 };
-  await expectGrid(first, ["C4", "D4", ...initial.slice(2)]);
+  const singleEdit = ["C4", "D4", ...initial.slice(2)];
+  await expectGrid(first, singleEdit);
 
   await step(first, 2).click();
   const geometry = () =>
@@ -162,13 +163,21 @@ try {
   const wide = await geometry();
   assert(wide.every(({ y, width, height }) => y === wide[0].y && width === 35 && height === 32));
   assert.equal(wide.at(-1).x + wide.at(-1).width - wide[0].x, 680);
-  await face(5).click();
   await face(8).click();
   await face(9).click({ force: true });
   await button(dialog, "F").click();
   await octave.locator("label").nth(4).click();
+  assert(await save.isEnabled(), "Enter must be tested with a valid draft");
+  await destination(5).focus();
+  await page.keyboard.press("Space");
+  assert(await destination(5).isChecked(), "Space toggles the focused destination");
+  await page.keyboard.press("Enter");
+  assert(await dialog.isVisible(), "Enter on a destination must not submit a valid draft");
+  await expectFocus(destination(5));
   await expectDestinations({ selected: [2, 5, 8], locked: 2 });
-  await save.click();
+  await expectGrid(first, singleEdit);
+  await expectGrid(track(2), initial);
+  await save.press("Enter");
   await dialogElement.waitFor({ state: "detached" });
   for (const number of [2, 5, 8])
     expected.tracks["osc-1"].steps[number - 1] = { kind: "note", pitch: 77 };
