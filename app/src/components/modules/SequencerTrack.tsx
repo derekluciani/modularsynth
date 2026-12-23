@@ -37,7 +37,11 @@ function StepButton({
       aria-current={active && !outsideLoop ? "step" : undefined}
       aria-haspopup={outsideLoop ? undefined : "dialog"}
       disabled={outsideLoop}
-      onClick={onEdit}
+      onClick={(event) => {
+        // Preserve the dialog's native return focus in browsers that don't focus clicked buttons.
+        event.currentTarget.focus({ preventScroll: true });
+        onEdit();
+      }}
     >
       {!outsideLoop && (
         <>
@@ -145,11 +149,15 @@ export function SequencerTrack({
         <SequencerStepDialog
           title={`${name}, Step ${editing + 1}`}
           step={pattern.steps[editing] ?? REST}
+          openedIndex={editing}
+          loopLength={pattern.loopLength}
           onDismiss={() => setEditing(null)}
-          onSave={(value) =>
+          onSave={({ step, destinations }) =>
             sequencer.updatePattern(id, (current) => ({
               ...current,
-              steps: current.steps.map((step, index) => (index === editing ? value : step)),
+              steps: current.steps.map((previous, index) =>
+                index < current.loopLength && destinations.includes(index) ? step : previous,
+              ),
             }))
           }
         />

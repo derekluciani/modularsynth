@@ -21,7 +21,8 @@ try {
 
   const step = page.getByRole("button", { name: /^Step 1:/ });
   const dialog = page.getByRole("dialog", { name: "Oscillator 1, Step 1" });
-  const radio = (octave) => dialog.getByRole("radio", { name: String(octave), exact: true });
+  const octaves = dialog.getByRole("group", { name: "Select octave", exact: true });
+  const radio = (octave) => octaves.getByRole("radio", { name: String(octave), exact: true });
   const save = dialog.getByRole("button", { name: "Save", exact: true });
   await step.click();
   await dialog.getByRole("button", { name: "C", exact: true }).click();
@@ -72,7 +73,9 @@ try {
     if (keyboard) assert.equal(frame.outline, "solid", "keyboard focus remains visible");
   }
 
-  await selectAndCheck(3, () => dialog.getByText("3", { exact: true }).click(), { hovered: true });
+  await selectAndCheck(3, () => octaves.getByText("3", { exact: true }).click(), {
+    hovered: true,
+  });
   assert(await save.isEnabled());
   await page.mouse.move(0, 0);
   await page.keyboard.press("Tab");
@@ -89,7 +92,7 @@ try {
 
   await step.click();
   assert(await radio(4).isChecked(), "the saved octave is restored when editing again");
-  await dialog.getByText("5", { exact: true }).click();
+  await octaves.getByText("5", { exact: true }).click();
   await page.keyboard.press("Escape");
   await dialogElement.waitFor({ state: "detached" });
   assert.equal(await step.getAttribute("aria-label"), "Step 1: C4", "Escape discards the draft");
