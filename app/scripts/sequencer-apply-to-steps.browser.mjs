@@ -143,6 +143,36 @@ try {
   await page.keyboard.press("Space");
   assert(await destination(3).isChecked());
   assert(await dialog.isVisible());
+  const faceStyle = (number) =>
+    face(number)
+      .locator("input + span")
+      .evaluate((element) => {
+        const { backgroundColor, borderColor, color, cursor, opacity, textDecorationLine } =
+          getComputedStyle(element);
+        return { backgroundColor, borderColor, color, cursor, opacity, textDecorationLine };
+      });
+  const lockedStyle = await faceStyle(2);
+  const checkedStyle = await faceStyle(3);
+  const noteColors = await dialog.getByRole("button", { pressed: true }).evaluate((element) => {
+    const { backgroundColor, color } = getComputedStyle(element);
+    return { backgroundColor, color };
+  });
+  for (const style of [lockedStyle, checkedStyle]) {
+    assert.deepEqual(
+      { backgroundColor: style.backgroundColor, color: style.color },
+      noteColors,
+      "selected destinations match the selected note colors",
+    );
+    assert.equal(style.opacity, "1");
+    assert.equal(style.textDecorationLine, "none", "selected step numbers are not underlined");
+  }
+  assert.equal(lockedStyle.borderColor, checkedStyle.borderColor);
+  assert.equal(lockedStyle.cursor, "not-allowed");
+  assert.equal(checkedStyle.cursor, "pointer");
+  assert(await face(2).locator("svg").isVisible(), "the locked step retains its lock icon");
+  const outsideStyle = await faceStyle(9);
+  assert.equal(outsideStyle.cursor, "not-allowed");
+  assert(Number(outsideStyle.opacity) < 1, "outside-loop steps remain muted");
   await page.keyboard.press("Space");
   assert(!(await destination(3).isChecked()));
   await button(dialog, "D").click();
@@ -268,7 +298,7 @@ try {
   await step(first, 2).click();
   await expectDestinations({ selected: [2], locked: 2 });
   console.log(
-    `PASS ${engine}: destinations, isolation, note/REST, dismissal, focus, layout, live audio, export/import`,
+    `PASS ${engine}: destinations, selected styles, isolation, note/REST, dismissal, focus, layout, live audio, export/import`,
   );
 } finally {
   await browser.close();

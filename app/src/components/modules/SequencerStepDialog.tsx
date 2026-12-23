@@ -118,7 +118,7 @@ function StepDestinations({
           const outsideLoop = index >= loopLength;
           const id = `${groupId}-${index}`;
           return (
-            <label key={index} htmlFor={id} className="relative">
+            <label key={index} htmlFor={id} className="group/destination relative">
               <input
                 id={id}
                 className="peer sr-only"
@@ -136,12 +136,8 @@ function StepDestinations({
               />
               <span
                 className={cn(
-                  "flex min-h-8 min-w-[35px] items-center justify-center gap-0.5 rounded-md border border-zinc-800 bg-zinc-950 text-xs text-zinc-400 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-solid peer-focus-visible:outline-zinc-300 pointer-coarse:min-h-12 pointer-coarse:min-w-12",
-                  locked
-                    ? "cursor-not-allowed border-zinc-400 bg-zinc-700 font-semibold text-zinc-100"
-                    : outsideLoop
-                      ? "cursor-not-allowed bg-zinc-800/20 opacity-50"
-                      : "cursor-pointer peer-not-checked:hover:bg-zinc-800/20 peer-checked:border-zinc-200 peer-checked:bg-zinc-200 peer-checked:font-semibold peer-checked:text-zinc-900 peer-checked:underline",
+                  "flex min-h-8 min-w-[35px] cursor-pointer items-center justify-center gap-0.5 rounded-md border border-zinc-800 bg-zinc-950 text-xs text-zinc-400 group-has-checked/destination:border-zinc-200 group-has-checked/destination:bg-zinc-200 group-has-checked/destination:font-semibold group-has-checked/destination:text-zinc-900 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-solid peer-focus-visible:outline-zinc-300 peer-disabled:cursor-not-allowed peer-[:enabled:not(:checked)]:hover:bg-zinc-800/20 pointer-coarse:min-h-12 pointer-coarse:min-w-12",
+                  outsideLoop && "bg-zinc-800/20 opacity-50",
                 )}
               >
                 {locked && <Lock aria-hidden="true" className="size-2.5" />}
