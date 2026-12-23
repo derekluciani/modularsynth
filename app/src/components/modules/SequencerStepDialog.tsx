@@ -1,3 +1,4 @@
+import { Lock } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import {
   describeNote,
@@ -5,11 +6,15 @@ import {
   NOTE_NAMES,
   OCTAVES,
   REST,
+  STEP_COUNT,
   type NoteName,
+  type Pattern,
   type Step,
 } from "../../audio/sequencerPattern";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
+
+type LoopLength = Pattern["loopLength"];
 
 const keyLabels: Record<NoteName, string> = {
   C: "C",
@@ -92,19 +97,88 @@ function OctaveControls({
   );
 }
 
+function StepDestinations({
+  openedIndex,
+  loopLength,
+  additionalSteps,
+  onToggle,
+}: {
+  openedIndex: number;
+  loopLength: LoopLength;
+  additionalSteps: ReadonlySet<number>;
+  onToggle: (index: number) => void;
+}) {
+  const groupId = useId();
+  return (
+    <fieldset className="mt-[23px] min-w-0">
+      <legend className="mb-3 text-xs leading-none text-zinc-400">Apply to steps</legend>
+      <div className="flex flex-wrap gap-2">
+        {Array.from({ length: STEP_COUNT }, (_, index) => {
+          const locked = index === openedIndex;
+          const outsideLoop = index >= loopLength;
+          const id = `${groupId}-${index}`;
+          return (
+            <label key={index} htmlFor={id} className="relative">
+              <input
+                id={id}
+                className="peer sr-only"
+                type="checkbox"
+                name="destination"
+                value={index}
+                checked={locked || (!outsideLoop && additionalSteps.has(index))}
+                disabled={locked || outsideLoop}
+                aria-description={locked ? "The opened step is always included." : undefined}
+                onChange={() => onToggle(index)}
+              />
+              <span
+                className={cn(
+                  "flex min-h-8 min-w-[35px] items-center justify-center gap-0.5 rounded-md border border-zinc-800 bg-zinc-950 text-xs text-zinc-400 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-solid peer-focus-visible:outline-zinc-300 pointer-coarse:min-h-12 pointer-coarse:min-w-12",
+                  locked
+                    ? "cursor-not-allowed border-zinc-400 bg-zinc-700 font-semibold text-zinc-100"
+                    : outsideLoop
+                      ? "cursor-not-allowed bg-zinc-800/20 opacity-50"
+                      : "cursor-pointer peer-not-checked:hover:bg-zinc-800/20 peer-checked:border-zinc-200 peer-checked:bg-zinc-200 peer-checked:font-semibold peer-checked:text-zinc-900 peer-checked:underline",
+                )}
+              >
+                {locked && <Lock aria-hidden="true" className="size-2.5" />}
+                <span className="sr-only">Step </span>
+                {index + 1}
+              </span>
+            </label>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}
+
 export function SequencerStepDialog({
   title,
   step,
+  openedIndex,
+  loopLength,
   onSave,
   onDismiss,
 }: {
   title: string;
   step: Step;
-  onSave: (step: Step) => void;
+  openedIndex: number;
+  loopLength: LoopLength;
+  onSave: (edit: { step: Step; destinations: readonly number[] }) => void;
   onDismiss: () => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const [additionalSteps, setAdditionalSteps] = useState<ReadonlySet<number>>(() => new Set());
+
+  function toggleDestination(index: number) {
+    setAdditionalSteps((previous) => {
+      const next = new Set(previous);
+      if (!next.delete(index)) next.add(index);
+      return next;
+    });
+  }
+
   const [draft, setDraft] = useState<Draft>(() =>
     step.kind === "rest" ? { kind: "rest" } : { kind: "note", ...describeNote(step.pitch) },
   );
@@ -128,7 +202,12 @@ export function SequencerStepDialog({
       closedby="any"
       className="sequencer-step-dialog m-auto max-h-[calc(100%_-_2rem)] w-[calc(100%_-_2rem)] max-w-[778px] overflow-auto rounded-[12px] border border-zinc-800 bg-black p-4 text-zinc-100 sm:p-8"
       onClose={({ currentTarget }) => {
-        if (currentTarget.returnValue === "save" && selection) onSave(selection);
+        if (currentTarget.returnValue === "save" && selection) {
+          onSave({
+            step: selection,
+            destinations: [openedIndex, ...additionalSteps].filter((index) => index < loopLength),
+          });
+        }
         currentTarget.returnValue = "";
         onDismiss();
       }}
@@ -175,6 +254,12 @@ export function SequencerStepDialog({
             onSelect={(octave) => setDraft({ ...draft, octave })}
           />
         )}
+        <StepDestinations
+          openedIndex={openedIndex}
+          loopLength={loopLength}
+          additionalSteps={additionalSteps}
+          onToggle={toggleDestination}
+        />
         <Button
           type="submit"
           value="save"

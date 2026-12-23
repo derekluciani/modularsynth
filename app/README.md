@@ -15,7 +15,16 @@ The **Connect modules** Source and Destination menus use lowercase labels. Singl
 
 Choose **Load → Melody + Drone** to hear the drone, press **Play** on the Sequencer to add the melody, then press **Stop** to hear the drone continue. In the Patch Bay, connect `sequencer → pitch` to an oscillator’s `sequence pitch` or `sequencer → gate` to its `gate` to reveal that oscillator’s track. Pitch takes over manual tuning; Gate does not. Removing an oscillator’s last Sequencer cable clears its track.
 
-Tracks share BPM and transport but have separate step rates, loop lengths, and gate lengths. Click a step, select a note and octave or **Rest**, then choose **Save** to commit it. **Mute** silences the track without stopping it. **Solo** lets one track play on its own, even if it is muted. Patches save each track’s Mute setting, but never Solo or playback state.
+Tracks share BPM and transport but have separate step rates, loop lengths, and gate lengths. Click a step and select a note and octave or **REST**. Under **Apply to steps**, select any additional steps within the same track’s loop, then choose **Save**. The opened step is always included. Escape or clicking the backdrop discards the edit. **Mute** silences the track without stopping it. **Solo** lets one track play on its own, even if it is muted. Patches save each track’s Mute setting, but never Solo or playback state.
+
+With Playwright Chromium and WebKit installed, run the Apply to steps regression from `app/` against the production preview (`vp run build`, then `vp run preview`):
+
+```sh
+node scripts/sequencer-apply-to-steps.browser.mjs /path/to/playwright/index.mjs http://127.0.0.1:4173/ chromium
+node scripts/sequencer-apply-to-steps.browser.mjs /path/to/playwright/index.mjs http://127.0.0.1:4173/ webkit
+```
+
+The script checks note and REST edits, track and loop isolation, draft dismissal, keyboard and focus behavior, layout down to 320 px, playback during Save, and patch export/import.
 
 ## Envelope
 
